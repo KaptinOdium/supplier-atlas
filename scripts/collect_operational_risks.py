@@ -24,6 +24,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 UTC = timezone.utc
 HORIZON = timedelta(hours=72)
 GDELT = 'https://data.gdeltproject.org/gdeltv2/'
+SP_SOURCE = 'spglobal-public'
+SP_RESEARCH = re.compile(
+    rb'https?://(?:www\.)?spglobal\.com/(?:market-intelligence/en/news-insights/'
+    rb'|energy/en/news-research/latest-news/|en/research-insights/)', re.I)
 UK_RECALLS = 'https://www.gov.uk/api/search.json?' + urlencode({
     'filter_content_store_document_type': 'product_safety_alert_report_recall',
     'order': '-public_timestamp', 'fields': 'title,link,public_timestamp', 'count': 100,
@@ -241,6 +245,7 @@ def gkg_quarter(key, now):
     raw = download(GDELT + key + '.gkg.csv.zip', 20_000_000)
     reports = []
     total = 0
+    sp_records = 0
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         members = archive.infolist()
         if len(members) != 1 or members[0].file_size > 140_000_000:
@@ -251,6 +256,11 @@ def gkg_quarter(key, now):
                 if len(cols) < 27:
                     continue
                 total += 1
+                # Count first-party research links in the public index even when
+                # the headline lacks a qualifying event or an original date.
+                is_sp = bool(SP_RESEARCH.match(cols[4]))
+                if is_sp:
+                    sp_records += 1
                 extras = cols[26]
                 title = re.search(rb'<PAGE_TITLE>(.*?)</PAGE_TITLE>', extras)
                 if not title:
@@ -268,8 +278,10 @@ def gkg_quarter(key, now):
                     continue
                 found = report('gdelt', headline, cols[4].decode('utf-8', 'replace'), published, category, now)
                 if found:
+                    if is_sp:
+                        found.update(sourceId=SP_SOURCE, publisher='S&P Global')
                     reports.append(found)
-    return total, reports
+    return total, reports, sp_records
 
 
 def gdelt(now, previous):
@@ -297,7 +309,7 @@ def gdelt(now, previous):
             return gkg_quarter(key, now)
         except NETWORK_ERRORS:
             return None
-    reports, received, completed = [], 0, []
+    reports, received, sp_records, completed = [], 0, 0, []
     with ThreadPoolExecutor(max_workers=3) as executor:
         for key, result in zip(keys, executor.map(fetch, keys)):
             if result is None:
@@ -307,28 +319,30 @@ def gdelt(now, previous):
             retry.discard(key)
             received += result[0]
             reports.extend(result[1])
+            sp_records += result[2]
     if not completed:
         raise ValueError('No current GDELT archive could be read')
     detail = f'Sampled {len(completed)}/{len(keys)} selected 15-minute English-language world-news archives this run. Earlier eligible headlines are retained for 72 hours. Only articles with a publisher timestamp and a qualifying headline are included.'
     if retry:
         detail += f' Partial coverage: {len(retry)} recent archives await retry.'
     latest_read = datetime.strptime(max(completed), '%Y%m%d%H%M%S').replace(tzinfo=UTC)
-    return received, reports, detail, timestamp(max(latest_read, earlier) if earlier else latest_read), sorted(retry)
+    return received, reports, detail, timestamp(max(latest_read, earlier) if earlier else latest_read), sorted(retry), sp_records
 
 
 def make_feed(now, previous):
     # Manually reviewed public reports share the rolling evidence window with network sources.
     candidates = [r for r in previous.get('reports', [])
-                  if (r.get('sourceId') in SOURCES or r.get('sourceId') == 'reviewed-public')
+                  if (r.get('sourceId') in SOURCES or r.get('sourceId') in (SP_SOURCE, 'reviewed-public'))
                   and (dt := datetime_value(r.get('publishedAt'))) and now - HORIZON <= dt <= now
-                  and (r['sourceId'] != 'gdelt' or classify(r.get('title', '')) == r.get('category'))]
+                  and (r['sourceId'] not in ('gdelt', SP_SOURCE) or classify(r.get('title', '')) == r.get('category'))]
     coverage = []
     for source, (name, url) in SOURCES.items():
         status = {'id': source, 'name': name, 'url': url, 'checkedAt': timestamp(now), 'received': 0, 'retained': 0}
         old = next((x for x in previous.get('coverage', []) if x.get('id') == source), {})
+        sp_records = 0
         try:
             if source == 'gdelt':
-                received, reports, detail, status['latestArchive'], status['retryArchives'] = gdelt(now, previous)
+                received, reports, detail, status['latestArchive'], status['retryArchives'], sp_records = gdelt(now, previous)
             else:
                 readers = {'uk-opss': uk_recalls, 'ca-transport': transport_canada, 'uk-gazette': corporate_administrations}
                 received, reports, detail = readers[source](now)
@@ -340,6 +354,18 @@ def make_feed(now, previous):
                     status[field] = old[field]
             status.update(status='unavailable', detail=f'Source unavailable on this run ({type(exc).__name__}). Earlier reports within 72 hours may still be listed.')
         coverage.append(status)
+        if source == 'gdelt':
+            sp_status = {'id': SP_SOURCE, 'name': 'S&P Global public research (GDELT sample)',
+                         'url': 'https://www.spglobal.com/market-intelligence/en/news-insights/topics/global-risk-economics',
+                         'checkedAt': timestamp(now), 'status': status['status'], 'received': sp_records, 'retained': 0,
+                         'detail': 'Publisher links in the sampled GDELT archives only. ' + status['detail']}
+            if status['status'] == 'ok':
+                sp_status['lastSuccessAt'] = timestamp(now)
+            else:
+                previous_sp = next((x for x in previous.get('coverage', []) if x.get('id') == SP_SOURCE), {})
+                if previous_sp.get('lastSuccessAt'):
+                    sp_status['lastSuccessAt'] = previous_sp['lastSuccessAt']
+            coverage.append(sp_status)
     # Keep recent evidence from each category even during a burst of recalls.
     unique = {}
     for row in candidates:
@@ -348,7 +374,7 @@ def make_feed(now, previous):
     # Prefer regulator notices over verbatim syndication. For wire copies of
     # the same headline, use the earliest published copy within the window.
     distinct = {}
-    for row in sorted(unique.values(), key=lambda r: (r['sourceId'] == 'gdelt', r['publishedAt'], r['url'])):
+    for row in sorted(unique.values(), key=lambda r: (r['sourceId'] in ('gdelt', SP_SOURCE), r['publishedAt'], r['url'])):
         headline = ' '.join(re.findall(r'\w+', row['title'].casefold()))
         distinct.setdefault((row['category'], headline), row)
     result = []

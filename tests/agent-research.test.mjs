@@ -122,3 +122,62 @@ test('total source failure and model failure each reject the scan',async t=>{
   healthy=true;
   await assert.rejects(runResearch(),/Hosted AI unavailable/);
 });
+
+test('the dedicated S&P index search retains recent direct operational headlines with their date basis', async t=>{
+  const date = new Date(Date.now()-3600000).toISOString();
+  const path = '/market-intelligence/en/news-insights/research/2026/11/';
+  const direct = 'https://www.spglobal.com'+path+'export-ban';
+  const title = 'Government bans semiconductor exports';
+  const urls = [];
+  runtime(t,async u=>{
+    urls.push(u);
+    if (u.hostname==='api.gdeltproject.org' && u.searchParams.get('query')?.includes('domain:spglobal.com')) {
+      return Response.json({articles:[
+        {title,url:direct,seendate:date},
+        {title,url:'https://spglobal.com.example.com'+path+'impostor',seendate:date},
+        {title,url:'https://www.spglobal.com/marketing/export-ban',seendate:date},
+        {title:'Monthly geopolitical risk outlook',url:direct+'-outlook',seendate:date},
+        {title:'Government lifts export restrictions',url:direct+'-lifted',seendate:date},
+        {title:'Could the government ban exports?',url:direct+'-question',seendate:date},
+        {title:'New proposal blocks metal exports',url:direct+'-proposal',seendate:date},
+        {title,url:direct+'-old',seendate:new Date(Date.now()-5*86400000).toISOString()},
+      ]});
+    }
+    return unavailable();
+  },()=>[1,0]);
+  const result = await runResearch();
+  assert.equal(result.coverage.find(s=>s.id==='spglobal-public').retained,1);
+  assert.deepEqual(result.reports.map(r=>[r.url,r.publisher,r.dateBasis,r.seenAt,r.category]),
+    [[direct,'S&P Global','first-seen',date,'logistics']]);
+  assert(!urls.some(url=>url.hostname.endsWith('spglobal.com') || url.hostname==='raw.githubusercontent.com'));
+});
+
+test('S&P fallback uses the actual recent successful publisher-specific check in the saved index',async t=>{
+  const date = new Date(Date.now()-7200000).toISOString();
+  const old = new Date(Date.now()-5*86400000).toISOString();
+  const url = 'https://www.spglobal.com/energy/en/news-research/latest-news/metals/export-ban';
+  const report = {sourceId:'spglobal-public',title:'Border restrictions delay steel shipments',url,publishedAt:date};
+  let coverage = [];
+  runtime(t,async u=>{
+    if (u.hostname==='raw.githubusercontent.com') return Response.json({
+      version:1,generatedAt:date,coverage,reports:[report,{...report,sourceId:'gdelt',url:url+'-other'}]
+    });
+    if (u.hostname==='www.bing.com') return rss();
+    return unavailable();
+  },()=>[1,0]);
+  for (const candidate of [
+    {id:'gdelt',status:'ok',checkedAt:date},
+    {id:'spglobal-public',status:'unavailable',checkedAt:date},
+    {id:'spglobal-public',status:'ok',checkedAt:old}
+  ]) {
+    coverage = [candidate];
+    const result = await runResearch();
+    assert.equal(result.coverage.find(s=>s.id==='spglobal-snapshot').status,'unavailable');
+    assert.deepEqual(result.reports,[]);
+  }
+  coverage = [{id:'spglobal-public',status:'ok',checkedAt:date}];
+  const result = await runResearch();
+  assert.equal(result.coverage.find(s=>s.id==='spglobal-public').status,'unavailable');
+  assert.equal(result.coverage.find(s=>s.id==='spglobal-snapshot').checkedAt,date);
+  assert.deepEqual(result.reports.map(r=>[r.url,r.sourceId,r.publishedAt]),[[url,'spglobal-public',date]]);
+});

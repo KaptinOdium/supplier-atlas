@@ -1,4 +1,6 @@
+import io
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -40,7 +42,7 @@ class CollectorTests(unittest.TestCase):
         later = feed.report('gdelt', 'Example factory fire', 'https://example.net/wire', NOW - timedelta(hours=2), 'production', NOW)
         mock_source = {'gdelt': feed.SOURCES['gdelt']}
         with patch.object(feed, 'SOURCES', mock_source):
-            with patch.object(feed, 'gdelt', return_value=(7, [first, later], 'Checked.', feed.timestamp(NOW), [])):
+            with patch.object(feed, 'gdelt', return_value=(7, [first, later], 'Checked.', feed.timestamp(NOW), [], 0)):
                 current = feed.make_feed(NOW, {})
                 self.assertEqual(current['reports'], [first])
             with patch.object(feed, 'gdelt', side_effect=OSError('offline')):
@@ -58,11 +60,11 @@ class CollectorTests(unittest.TestCase):
         reviewed = {**original, 'sourceId': 'reviewed-public', 'entities': ['Example Manufacturing'],
                     'country': 'Netherlands', 'locality': 'Example City'}
         with patch.object(feed, 'SOURCES', {'gdelt': feed.SOURCES['gdelt']}):
-            with patch.object(feed, 'gdelt', return_value=(1, [original], 'Checked.', feed.timestamp(NOW), [])):
+            with patch.object(feed, 'gdelt', return_value=(1, [original], 'Checked.', feed.timestamp(NOW), [], 0)):
                 result = feed.make_feed(NOW, {'reports': [reviewed]})
             self.assertEqual(result['reports'], [reviewed])
-            self.assertEqual([s['id'] for s in result['coverage']], ['gdelt'])
-            with patch.object(feed, 'gdelt', return_value=(0, [], 'Checked.', feed.timestamp(NOW), [])):
+            self.assertEqual([s['id'] for s in result['coverage']], ['gdelt', feed.SP_SOURCE])
+            with patch.object(feed, 'gdelt', return_value=(0, [], 'Checked.', feed.timestamp(NOW), [], 0)):
                 expired = feed.make_feed(NOW + feed.HORIZON, result)
             self.assertEqual(expired['reports'], [])
 
@@ -79,6 +81,39 @@ class CollectorTests(unittest.TestCase):
                     self.assertEqual(rows[0]['datePrecision'], 'day')
                     self.assertEqual(rows[0]['entities'], ['EXAMPLE MFG'])
 
+    def test_sp_public_checks_publisher_links_and_requires_a_dated_operational_headline(self):
+        prefix = 'https://www.spglobal.com/market-intelligence/en/news-insights/'
+        articles = [
+            (prefix + 'research/port', 'Port closure delays freight', '20261123100500'),
+            (prefix + 'research/context', 'Materials market outlook', '20261123100500'),
+            (prefix + 'research/undated', 'Refinery shutdown', ''),
+            (prefix.replace('spglobal.com/', 'spglobal.com.example.org/') + 'news/fire', 'Factory fire', '20261123070000'),
+        ]
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, 'w') as archive:
+            lines = []
+            for url, title, pub in articles:
+                fields = [''] * 27
+                fields[4] = url
+                fields[26] = f'<PAGE_TITLE>{title}</PAGE_TITLE><PAGE_PRECISEPUBTIMESTAMP>{pub}</PAGE_PRECISEPUBTIMESTAMP>'
+                lines.append('\t'.join(fields))
+            archive.writestr('records.gkg.csv', '\n'.join(lines))
+        with patch.object(feed, 'download', return_value=raw.getvalue()):
+            total, reports, sp_records = feed.gkg_quarter('20261123101500', NOW)
+        self.assertEqual((total, sp_records), (4, 3))
+        self.assertEqual([r['sourceId'] for r in reports], [feed.SP_SOURCE, 'gdelt'])
+        self.assertEqual(reports[0]['publishedAt'], '2026-11-23T10:05:00Z')
+        with patch.object(feed, 'SOURCES', {'gdelt': feed.SOURCES['gdelt']}):
+            with patch.object(feed, 'gdelt', return_value=(total, reports, 'Archive sample.', feed.timestamp(NOW), [], sp_records)):
+                snapshot = feed.make_feed(NOW, {})
+            source = snapshot['coverage'][1]
+            self.assertEqual((source['id'], source['received'], source['retained']), (feed.SP_SOURCE, 3, 1))
+            with patch.object(feed, 'gdelt', side_effect=OSError('offline')):
+                later = feed.make_feed(NOW + timedelta(hours=1), snapshot)
+            self.assertEqual(later['coverage'][1]['status'], 'unavailable')
+            self.assertEqual(later['coverage'][1]['lastSuccessAt'], feed.timestamp(NOW))
+            self.assertIn(reports[0], later['reports'])
+
     def test_uk_date_on_hosts_without_iana_data(self):
         with patch.object(feed, 'ZoneInfo', side_effect=feed.ZoneInfoNotFoundError):
             self.assertEqual(feed.timestamp(feed.gazette_date('2026-11-20T17:11:27')), '2026-11-20T17:11:27Z')
@@ -92,10 +127,10 @@ class CollectorTests(unittest.TestCase):
         def quarter(key, unused_now):
             if key == '20261123120000':
                 raise OSError('not yet published')
-            return 2, []
+            return 2, [], 0
 
         with patch.object(feed, 'download', return_value=manifest), patch.object(feed, 'gkg_quarter', side_effect=quarter) as fetch:
-            _, _, note, cursor, retry = feed.gdelt(NOW, previous)
+            _, _, note, cursor, retry, _ = feed.gdelt(NOW, previous)
             self.assertIn('Partial coverage', note)
             self.assertEqual(cursor, '2026-11-23T11:45:00Z')
             self.assertEqual(retry, ['20261123120000'])

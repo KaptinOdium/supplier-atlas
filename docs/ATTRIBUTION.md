@@ -4,6 +4,8 @@
 
 Manual agent scans consult the public [AutoStrike calendar](https://kaptinodium.github.io/automobilewatch/latest-calendar.json) for dated labor actions. [RansomLook](https://www.ransomlook.io/) and [RansomPosts](https://ransom.privtools.eu/), which republishes Ransomware.live observations, provide leads for checking a company's statement and operating status. The agent searches Bing News, Google News and GDELT for current reporting and follow-up evidence. Each run records which sources responded. Individual reports identify their publisher or the service providing the article link.
 
+Atlas screens publicly indexed S&P Global reporting for events affecting production or deliveries. This coverage depends on the news index and can miss publisher items. S&P's subscription products provide separate country-risk scores and structured event data. [S&P Global public research](https://www.spglobal.com/market-intelligence/en/news-insights/topics/global-risk-economics) · [Global Risk Data – Intelligence Events](https://www.spglobal.com/market-intelligence/en/solutions/products/risk-data-intelligence-events)
+
 Global Incident Tracker supplies public incident reports for discovery. Atlas links each displayed report to its incident page and includes the original publisher when available. Global Incident Tracker credits its data under CC BY 4.0. [Global Incident Tracker](https://globalincidenttracker.com/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 The Global Disaster Alert and Coordination System (GDACS) supplies public disaster alerts and event footprints. Atlas links reported matches to the GDACS event and identifies the supplier location's precision in the basis for review. [GDACS](https://www.gdacs.org/)

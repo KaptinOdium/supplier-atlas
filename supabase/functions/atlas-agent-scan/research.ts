@@ -6,10 +6,12 @@ const endpoints = {
   cyber: 'https://www.ransomlook.io/api/recent',
   ransomPosts: 'https://ransom.privtools.eu/assets/recent.json',
   news: 'https://api.gdeltproject.org/api/v2/doc/doc',
+  operationalSnapshot: 'https://raw.githubusercontent.com/KaptinOdium/supplier-atlas/main/docs/data/operational-risks.json',
 };
 const day = 86400000;
 const lookback = 3 * day;
 const newsTopics = '("factory fire" OR "plant shutdown" OR "force majeure" OR "port strike" OR "freight disruption" OR "warning strike" OR "production halted" OR "ransomware attack" OR "component recall" OR "supplier insolvency")';
+const spGlobalQuery = 'domain:spglobal.com (sanctions OR blockade OR tariffs OR "export controls" OR "export ban" OR "border closure" OR freight OR shortage OR "force majeure" OR shutdown OR "geopolitical risk")';
 const industrial = /automot|manufactur|industr|vehicle|electronic|semiconductor|circuit|component|engineer|metal|chemic|plastic|logistic|transport|freight|machin|energ|factory|factories|warehouse|refinery|\bplant\b|mining|steel|alumin|tyres?|tires?/i;
 const disruption = /fire|explosion|force majeure|halt|clos(?:ed|ure)|outage|shut.?down|disrupt|interrup|stoppa?ge|suspend|delay|evacuat|shortage|block(?:ed|ade)|derail|damage/i;
 const categories = {
@@ -169,6 +171,35 @@ function newsReports(data: unknown, now: number) {
     const e = evidence('',a.url,date,'first-seen');
     return e ? [report('gdelt-doc',title,category,e,'Publisher headline indexed by GDELT. The timestamp is when the index first saw the article.')] : [];
   });
+}
+function spGlobalArticle(title: string, url: unknown, date: string, basis: 'published' | 'first-seen', now: number) {
+  const e = evidence('S&P Global', url, date, basis);
+  if (!e || !recent(date, now)) return;
+  const location = new URL(e.url);
+  if (!/^(?:www\.)?spglobal\.com$/.test(location.hostname) ||
+      !/^\/(?:market-intelligence\/en\/news-insights|energy\/en\/news-research\/latest-news|en\/research-insights)\/.+/i.test(location.pathname)) return;
+  if (title.includes('?') || /\b(?:could|might|may|would|propos\w*|consider\w*|lifts?|lifted|eases?|eased|reopens?)\b/i.test(title)) return;
+  const tradeAction = /\b(?:bans|blocks|restricts|suspends) (?:[\w-]+ ){0,4}(?:shipments?|exports?|imports?)\b/i;
+  const category = tradeAction.test(title) ? 'logistics' : classify(title);
+  if (!category) return;
+  const summary = basis === 'first-seen' ? 'Public S&P Global headline. The date is when GDELT first indexed the article.'
+    : 'Public S&P Global headline from the scheduled Atlas index.';
+  return report('spglobal-public', title, category, e, summary);
+}
+function spGlobalNews(data: unknown, now: number) {
+  return rows(fields(data).articles, 90).flatMap(article =>
+    spGlobalArticle(str(article.title), article.url, utc(article.seendate), 'first-seen', now) ?? []);
+}
+function spGlobalSnapshot(data: unknown, now: number) {
+  const feed = fields(data);
+  const source = rows(feed.coverage, 100).find(row => row.id === 'spglobal-public');
+  const checkedAt = utc(source?.checkedAt);
+  if (feed.version !== 1 || source?.status !== 'ok' || !recent(checkedAt, now) || !recent(utc(feed.generatedAt), now)) {
+    throw Error('S&P coverage unavailable or stale');
+  }
+  const reports = rows(feed.reports, 2000).filter(row => row.sourceId === 'spglobal-public').flatMap(row =>
+    spGlobalArticle(str(row.title), row.url, utc(row.publishedAt), 'published', now) ?? []);
+  return {reports, checkedAt};
 }
 function newsURL(query: string) {
   return endpoints.news+'?'+new URLSearchParams({query,mode:'artlist',format:'json',timespan:'3d',maxrecords:'75',sort:'datedesc'});
@@ -353,7 +384,7 @@ function choicesFor(reports:Report[]):Choice[] {
   return reports.map(r=>({text:r.title+' '+(r.hazardType || '')+' '+r.summary.slice(0,350),query:queryFor(r),
     category:r.category,named:!!(r.entities?.length || r.searchTerm)}));
 }
-type Source = [string,string,string,(data:unknown,now:number)=>Report[]];
+type Source = [string,string,string,(data:unknown,now:number)=>Report[] | {reports:Report[];checkedAt:string}];
 function rssSource(engine:'bing'|'google',query:string,follow=false): Source {
   const label=engine==='bing'?'Bing News':'Google News';
   return [engine+'-'+(follow?'followup':'news'),label+(follow?' event follow-up':' worldwide search'),rssURL(engine,query),
@@ -368,23 +399,30 @@ export async function runResearch() {
     ['ransomposts','RansomPosts (Ransomware.live data)',endpoints.ransomPosts,(data,now)=>claimReports(data,now,true)],
     rssSource('bing',newsTopics),
     ['incident-tracker','Global Incident Tracker',endpoints.tracker,trackerReports],
+    ['spglobal-public','S&P Global · public headlines via GDELT',newsURL(spGlobalQuery),spGlobalNews],
   ];
   async function check([id,name,url,parse]:Source) {
     try {
-      const list = parse(await readBody(url,deadline,{},/^(?:bing|google)-/.test(id)), Date.now());
-      coverage.push({id,name,url,status:'ok',checkedAt:new Date().toISOString(),retained:list.length});
+      const parsed = parse(await readBody(url,deadline,{},/^(?:bing|google)-/.test(id)), Date.now());
+      const list = Array.isArray(parsed) ? parsed : parsed.reports;
+      const checkedAt = Array.isArray(parsed) ? new Date().toISOString() : parsed.checkedAt;
+      coverage.push({id,name,url,status:'ok',checkedAt,retained:list.length});
       return list;
     } catch (e) {
-      const detail = e instanceof Error && /^(?:HTTP \d+|Unexpected [\w ]+|Invalid JSON feed|Calendar is stale|Feed exceeds size limit|Time budget exceeded)$/.test(e.message) ? e.message : 'Source request failed';
+      const detail = e instanceof Error && /^(?:HTTP \d+|Unexpected [\w ]+|Invalid JSON feed|Calendar is stale|S&P coverage unavailable or stale|Feed exceeds size limit|Time budget exceeded)$/.test(e.message) ? e.message : 'Source request failed';
       coverage.push({id,name,url,status:'unavailable',checkedAt:new Date().toISOString(),retained:0,detail});
       return [];
     }
   }
   const pools = await parallel(sources,3,check);
+  const fallbacks: Source[] = [];
   if (!coverage.some(c=>c.id==='bing-news' && c.retained>0)) {
-    pools.push(...await parallel<Source,Report[]>([rssSource('google',newsTopics),
-      ['gdelt-doc','GDELT worldwide news',newsURL(newsTopics),newsReports]],2,check));
+    fallbacks.push(rssSource('google',newsTopics), ['gdelt-doc','GDELT worldwide news',newsURL(newsTopics),newsReports]);
   }
+  if (coverage.some(c=>c.id==='spglobal-public' && c.status==='unavailable')) {
+    fallbacks.push(['spglobal-snapshot','S&P Global · last scheduled index check',endpoints.operationalSnapshot,spGlobalSnapshot]);
+  }
+  pools.push(...await parallel(fallbacks,3,check));
   if (coverage.every(c=>c.status==='unavailable')) throw Error('All public discovery sources are unavailable.');
   const decide=planner(deadline);
   const initial=shortlist(pools);
