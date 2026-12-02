@@ -43,6 +43,13 @@ function recent(value, now, age=maxAge) {
   const time = typeof value === 'string' && Date.parse(value);
   return Number.isFinite(time) && time <= now && time >= now-age;
 }
+// A reviewed date covers the whole UTC day; a full timestamp is an exact cutoff.
+function reviewDeadline(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?Z)?$/.test(value)) return NaN;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0,10) !== value.slice(0,10)) return NaN;
+  return value.length === 10 ? time + 24 * hour : time;
+}
 function usableTitle(title, category) {
   const normalized = words(title);
   if (title.includes('?') || commentary.test(normalized) || speculative.test(normalized) || marketing.test(normalized) ||
@@ -170,7 +177,11 @@ export function matchOperationalReports(suppliers, reports, {checkedAt, now=Date
   const index = supplierIndex(suppliers,countryCode);
   const matches = [], items = [], ids = new Set(), links = new Set(), titles = new Set();
   const today=new Date(now).toISOString().slice(0,10);
-  for (const report of reports) {
+  // Curated cases can cite one bulletin covering several distinct workplaces.
+  const ordered = agent ? reports : [...reports].sort((a,b) =>
+    Number(b?.sourceId === 'reviewed-public') - Number(a?.sourceId === 'reviewed-public'));
+  for (const report of ordered) {
+    const reviewed = !agent && report?.sourceId === 'reviewed-public';
     const regional = agent && report?.category === 'regional';
     if (!report || typeof report.id !== 'string' || !report.id || typeof report.title !== 'string' ||
         (!regional && !categories.has(report.category)) || typeof report.publisher !== 'string' || !report.publisher.trim()) continue;
@@ -184,8 +195,12 @@ export function matchOperationalReports(suppliers, reports, {checkedAt, now=Date
     const endDay=typeof report.eventEnd==='string' ? report.eventEnd.slice(0,10) : '';
     const currentStrike=agent && report.category==='labor' && ['announced','ongoing'].includes(report.eventStatus) &&
       recent(checkedAt,now) && (!endDay || endDay>=today);
-    if ((agent && endDay && endDay<today) ||
-        !recent(time,now,currentStrike ? 7*24*hour : maxAge) || !url || !titleKey || ids.has(report.id) || links.has(url) || titles.has(titleKey)) continue;
+    const deadline = reviewed ? reviewDeadline(report.activeThrough) : NaN;
+    const inWindow = Number.isFinite(deadline)
+      ? Number.isFinite(Date.parse(time)) && Date.parse(time) <= now && now < deadline
+      : recent(time,now,currentStrike ? 7*24*hour : maxAge);
+    if ((agent && endDay && endDay<today) || !inWindow || !url || !titleKey ||
+        ids.has(report.id) || (!reviewed && links.has(url)) || titles.has(titleKey)) continue;
     const eligible = regional || usableTitle(report.title,report.category);
     if (!eligible && !agent) continue;
     const category = !regional ? report.category : report.hazardType==='power-outage' ? 'production' :
@@ -194,7 +209,8 @@ export function matchOperationalReports(suppliers, reports, {checkedAt, now=Date
       ...reportTime,
       entities:Array.isArray(report.entities) ? report.entities.filter(x=>typeof x==='string' && x.trim()) : [],
       country:typeof report.country==='string' ? report.country : '',locality:typeof report.locality==='string' ? report.locality : ''};
-    if (!agent && report.sourceId === 'reviewed-public') {
+    if (reviewed) {
+      item.sourceId = 'reviewed-public';
       const location = reviewedMapLocation(report.mapLocation);
       if (location) item.mapLocation = location;
     }
@@ -245,7 +261,11 @@ export function matchOperationalLeads(suppliers, data, {now=Date.now(), countryC
   if (!validFeed(data,now)) throw Error('The operational news feed is unavailable or older than three days.');
   const sources = sourceStatuses(data,now);
   if (!sources.some(s=>s.status==='ok')) throw Error('Operational news sources are unavailable.');
-  const {matches,items} = matchOperationalReports(suppliers,data.reports,{checkedAt:data.generatedAt,now,countryCode});
+  const reports = data.reports.filter(report => {
+    const deadline = reviewDeadline(data.reviewedExclusions?.[report?.id]);
+    return !(now < deadline && deadline <= now + maxAge);
+  });
+  const {matches,items} = matchOperationalReports(suppliers,reports,{checkedAt:data.generatedAt,now,countryCode});
   const healthy = sources.filter(s=>s.status==='ok').length;
   const age = now-Date.parse(data.generatedAt);
   const coverage = healthy+' of '+sources.length+' operational news feeds checked. '+items.length+' recent reports eligible for review.'+

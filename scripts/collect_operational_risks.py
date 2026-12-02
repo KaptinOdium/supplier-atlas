@@ -329,11 +329,46 @@ def gdelt(now, previous):
     return received, reports, detail, timestamp(max(latest_read, earlier) if earlier else latest_read), sorted(retry), sp_records
 
 
+def review_deadline(value):
+    """Date-only reviews last through the UTC day. Timestamp deadlines are exclusive."""
+    if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?', value):
+        return None
+    try:
+        if len(value) == 10:
+            return datetime.fromisoformat(value).replace(tzinfo=UTC) + timedelta(days=1)
+        return datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except (ValueError, OverflowError):
+        return None
+
+
+def current_report(row, now):
+    published = datetime_value(row.get('publishedAt'))
+    if not published or published > now:
+        return False
+    if row.get('sourceId') == 'reviewed-public' and 'activeThrough' in row:
+        deadline = review_deadline(row['activeThrough'])
+        if deadline is not None:
+            return now < deadline
+    return now - HORIZON <= published
+
+
 def make_feed(now, previous):
-    # Manually reviewed public reports share the rolling evidence window with network sources.
+    exclusions = previous.get('reviewedExclusions', {})
+    if not isinstance(exclusions, dict):
+        exclusions = {}
+    exclusions = {key: value for key, value in exclusions.items()
+                  if (expiry := review_deadline(value)) and now < expiry <= now + HORIZON}
+    for row in previous.get('reports', []):
+        if row.get('sourceId') != 'reviewed-public' or 'activeThrough' not in row:
+            continue
+        deadline = review_deadline(row['activeThrough'])
+        published = datetime_value(row.get('publishedAt'))
+        # A fresh wire copy can reappear during the 72 hours after publication.
+        if deadline and deadline <= now and published and now - HORIZON < published <= now:
+            exclusions[row['id']] = timestamp(published + HORIZON)
     candidates = [r for r in previous.get('reports', [])
                   if (r.get('sourceId') in SOURCES or r.get('sourceId') in (SP_SOURCE, 'reviewed-public'))
-                  and (dt := datetime_value(r.get('publishedAt'))) and now - HORIZON <= dt <= now
+                  and current_report(r, now)
                   and (r['sourceId'] not in ('gdelt', SP_SOURCE) or classify(r.get('title', '')) == r.get('category'))]
     coverage = []
     for source, (name, url) in SOURCES.items():
@@ -369,7 +404,7 @@ def make_feed(now, previous):
     # Keep recent evidence from each category even during a burst of recalls.
     unique = {}
     for row in candidates:
-        if unique.get(row['id'], {}).get('sourceId') != 'reviewed-public':
+        if row['id'] not in exclusions and unique.get(row['id'], {}).get('sourceId') != 'reviewed-public':
             unique[row['id']] = row
     # Prefer regulator notices over verbatim syndication. For wire copies of
     # the same headline, use the earliest published copy within the window.
@@ -382,6 +417,8 @@ def make_feed(now, previous):
         recent = sorted((r for r in distinct.values() if r['category'] == category),
                         key=lambda r: (r['publishedAt'], r['id']), reverse=True)
         result.extend(recent[:180])
+        result.extend(r for r in recent[180:] if r['sourceId'] == 'reviewed-public'
+                      and review_deadline(r.get('activeThrough')))
     result.sort(key=lambda r: (r['publishedAt'], r['id']), reverse=True)
     for item in coverage:
         item['retained'] = sum(r['sourceId'] == item['id'] for r in result)
@@ -391,7 +428,8 @@ def make_feed(now, previous):
         generated = previous['generatedAt']
     else:
         raise RuntimeError('All public sources unavailable; no initial snapshot could be produced.')
-    return {'version': 1, 'generatedAt': generated, 'lastAttemptAt': timestamp(now), 'coverage': coverage, 'reports': result}
+    return {'version': 1, 'generatedAt': generated, 'lastAttemptAt': timestamp(now), 'coverage': coverage, 'reports': result,
+            **({'reviewedExclusions': exclusions} if exclusions else {})}
 
 
 def main():

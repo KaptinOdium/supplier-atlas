@@ -649,3 +649,20 @@ test('a public report opens from the industry list and the basic map without a s
   assert.equal(f.nodes.get('dots').children.length,0);
   assert.equal(f.nodes.get('reportLegend').hidden,true);
 });
+
+test('a live copy of a multi-site bulletin preserves both reviewed site records',async()=>{
+  const stamp=new Date(Date.now()-60000).toISOString();
+  const url='https://example.org/bulletin';
+  const first={id:'a',category:'production',publishedAt:stamp,publisher:'Plant operator',url,
+    title:'Atlas Precision factory fire',sourceId:'reviewed-public'};
+  const second={...first,id:'b',title:'Vela Components factory fire'};
+  const live={...first,id:'live',sourceId:'agent',title:'Local authorities report a factory fire'};
+  const f=await fixture({role:'viewer',sharedRows:[supplierRow('s1','Atlas Precision')],
+    agentLoad:async()=>({checkedAt:stamp,sourcesChecked:1,sourcesFailed:[],reports:[live]}),
+    opsLoad:async()=>({matches:[],items:[first,second],coverage:'Public snapshot',checkedAt:stamp})});
+  await f.login('valid-password');await settled();
+  const list=f.nodes.get('industryList');
+  assert.equal(list.children.length,2);
+  assert.match(nodeText(list),/Atlas Precision factory fire/);
+  assert.match(nodeText(list),/Vela Components factory fire/);
+});

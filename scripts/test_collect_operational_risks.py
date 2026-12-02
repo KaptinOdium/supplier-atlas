@@ -68,6 +68,41 @@ class CollectorTests(unittest.TestCase):
                 expired = feed.make_feed(NOW + feed.HORIZON, result)
             self.assertEqual(expired['reports'], [])
 
+    def test_reviewed_exclusions_apply_to_reingestion_and_expire(self):
+        article = feed.report('gdelt', 'Example factory fire', 'https://example.org/notice',
+                              NOW - timedelta(hours=4), 'production', NOW)
+        deadline = feed.timestamp(NOW + timedelta(hours=5))
+        expires = {article['id']: deadline, 'expired': feed.timestamp(NOW),
+                   'typo': 'bad', 'unbounded': feed.timestamp(NOW + timedelta(days=4))}
+        with patch.object(feed, 'SOURCES', {'gdelt': feed.SOURCES['gdelt']}), patch.object(
+                feed, 'gdelt', return_value=(1, [article], 'Checked.', feed.timestamp(NOW), [], 0)):
+            current = feed.make_feed(NOW, {'reviewedExclusions': expires, 'reports': [article]})
+            self.assertEqual(current['reports'], [])
+            self.assertEqual(current['reviewedExclusions'], {article['id']: deadline})
+            self.assertEqual(current['coverage'][0]['retained'], 0)
+            after = feed.make_feed(NOW + timedelta(hours=5), current)
+            self.assertEqual(after['reports'], [article])
+            self.assertNotIn('reviewedExclusions', after)
+
+    def test_reviewed_window_uses_real_evidence_date_and_exact_cutoff(self):
+        old = feed.timestamp(NOW - timedelta(days=9))
+        case = {'id': 'case', 'sourceId': 'reviewed-public', 'publishedAt': old,
+                'activeThrough': '2026-11-23', 'title': 'Example factory fire', 'category': 'production',
+                'url': 'https://example.org/case'}
+        self.assertTrue(feed.current_report(case, NOW))
+        self.assertFalse(feed.current_report(case, NOW + timedelta(hours=12)))
+        self.assertFalse(feed.current_report({**case, 'sourceId': 'gdelt'}, NOW))
+        self.assertFalse(feed.current_report({**case, 'publishedAt': feed.timestamp(NOW + timedelta(hours=1))}, NOW))
+        self.assertFalse(feed.current_report({**case, 'activeThrough': '2026-11-31'}, NOW))
+        article = feed.report('gdelt', case['title'], case['url'], NOW - timedelta(hours=1), 'production', NOW)
+        with patch.object(feed, 'SOURCES', {'gdelt': feed.SOURCES['gdelt']}), patch.object(
+                feed, 'gdelt', return_value=(1, [article], 'Checked.', feed.timestamp(NOW), [], 0)):
+            recent = {**article, 'sourceId': 'reviewed-public', 'activeThrough': feed.timestamp(NOW)}
+            result = feed.make_feed(NOW, {'reports': [case, recent]})
+            self.assertEqual(result['reports'], [case])
+            after = feed.make_feed(NOW + timedelta(hours=1), result)
+            self.assertEqual(after['reports'], [case])
+
     def test_canada_uses_original_recall_date_and_explicit_subject(self):
         atom = b'''<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>EXAMPLE MFG issued a recall on its vehicles</title>
           <updated>2026-11-23T06:00:00-05:00</updated>

@@ -214,9 +214,18 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
     if (agent?.state !== 'ready') return scheduled;
     if (scheduled?.state !== 'ready') return {...agent,date:agent.checkedAt};
     const urls = new Map(), titles = new Map(), items = [];
+    const reviewedTitles = new Map();
+    for (const report of scheduled.items || []) {
+      if (report.sourceId !== 'reviewed-public') continue;
+      if (!reviewedTitles.has(report.url)) reviewedTitles.set(report.url, new Set());
+      reviewedTitles.get(report.url).add(report.title.trim().toLowerCase());
+    }
     for (const report of [...agent.items,...(scheduled.items || [])]) {
       const title = report.title.trim().toLowerCase();
-      const duplicate = urls.get(report.url) ?? titles.get(title);
+      const bulletin = reviewedTitles.get(report.url);
+      const shared = bulletin && bulletin.size > 1;
+      if (shared && !bulletin.has(title)) continue;
+      const duplicate = titles.get(title) ?? (shared ? undefined : urls.get(report.url));
       if (duplicate !== undefined) {
         // Keep the agent's summary and evidence, and use the reviewed location's ID for map links.
         if (report.mapLocation) items[duplicate] = {...items[duplicate], id:report.id, mapLocation:report.mapLocation};

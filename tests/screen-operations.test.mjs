@@ -169,3 +169,34 @@ test('uses a fixed anonymous GDELT request when both snapshots lack a usable sou
   assert.match(result.coverage,/Partial coverage.*GDELT/);
   assert.equal(new URL(result.sourceURL).hostname,'api.gdeltproject.org');
 });
+
+test('reviewed windows and exclusions respect exact deadlines and source provenance', () => {
+  const older = '2026-11-12T10:00:00Z';
+  const date = '2026-11-23';
+  const sourceId = 'reviewed-public';
+  const report = news('confirmed', 'Asteron Components factory fire', 'production', {
+    sourceId, publishedAt: older, activeThrough: date
+  });
+  const held = news('held', 'Workers begin a 24-hour rail strike', 'labor');
+  const current = [report, held];
+  const result = run(current);
+  assert.equal(result.items.find(r=>r.id===report.id).publishedAt,older);
+  for (const change of [{sourceId:'gdelt'}, {activeThrough:'2026-11-31'}, {activeThrough:generatedAt},
+    {activeThrough:undefined}, {publishedAt:'2026-11-24T00:00:00Z'}]) {
+    assert.equal(run([{...report,...change}]).items.length,0);
+  }
+  assert.equal(matchOperationalLeads([],snapshot(current),{now:now+12*3600000}).items.length,1);
+  const review = {reviewedExclusions:{held:'2026-11-23T16:00:00Z'}};
+  assert.deepEqual(matchOperationalLeads([],snapshot(current,review),{now}).items.map(r=>r.id),['confirmed']);
+  assert.equal(matchOperationalLeads([],snapshot(current,review),{now:now+4*3600000}).items.length,2);
+  assert.equal(matchOperationalLeads([],snapshot(current,{reviewedExclusions:{held:'2027-01-01'}}),{now}).items.length,2);
+});
+
+test('two reviewed sites share a bulletin while ordinary same-URL copies remain deduplicated', () => {
+  const url = 'https://example.org/industrial-bulletin';
+  const sourceId = 'reviewed-public';
+  const reports = [news('wire', 'Factory fire reported', 'production', {url}),
+    news('a', 'Fire at Asteron Components factory', 'production', {url,sourceId}),
+    news('b', 'Fire at Beston Parts factory', 'production', {url,sourceId})];
+  assert.deepEqual(run(reports).items.map(r=>r.id),['a','b']);
+});
