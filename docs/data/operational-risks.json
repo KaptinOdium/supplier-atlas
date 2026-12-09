@@ -258,11 +258,11 @@
     {
       "id": "fws-reviewed-2026-12-08-marseille-tug-stoppage",
       "sourceId": "reviewed-public",
-      "title": "Marseille-Fos tug crews began a confirmed 72-hour stoppage at 07:00 CET on 8 December, through 11 December 07:00, with a second renewable 72-hour notice announced. Other French ports were not assumed to have identical extensions.",
+      "title": "Marseille-Fos tug strike began at 07:00 CET and ended at 14:00 CET on 8 December. Boluda suspended the 8 and 11 December notices; the original advisory’s 72-hour window did not run in full.",
       "url": "https://www.qualitairsea.com/newsroom/avis-de-greve-remorquage-portuaire-france",
       "publisher": "French union / logistics notice",
       "publishedAt": "2026-12-08T06:00:00Z",
-      "updatedAt": "2026-12-08T08:10:00Z",
+      "updatedAt": "2026-12-09T08:24:03.502Z",
       "category": "labor",
       "entities": [
         "Boluda Towage France"
@@ -271,7 +271,7 @@
       "locality": "Marseille-Fos and Port-de-Bouc",
       "dateBasis": "confirmed-strike-start",
       "seenAt": "2026-12-08T08:10:00Z",
-      "activeThrough": "2026-12-14"
+      "activeThrough": "2026-12-08T13:00:00Z"
     },
     {
       "id": "558a3132ff498b039810",
@@ -1713,7 +1713,7 @@
     {
       "id": "fws-reviewed-2026-12-09-marseille-tug-recovery",
       "sourceId": "reviewed-public",
-      "title": "Boluda Marseille-Fos suspended the tug-strike notices and work resumed at 14:00 CET on 8 December after about seven hours. A new indefinite notice is conditional from 15 December if 14 December talks are unsatisfactory.",
+      "title": "Marseille-Fos tug strike ended on 8 December: Boluda resumed service in both basins at 14:00 CET and suspended the 8 and 11 December notices. Backlog clearance and shipment-specific impact are unverified.",
       "url": "https://maritima.fr/actualites/social/fos-sur-mer/17314/port-de-marseille-fos-suspension-des-preavis-de-greve-chez-boluda-reprise-du-travail-a-14h-ce-mardi-8-decembre",
       "publisher": "Boluda Marseille-Fos / Maritima / AFP",
       "publishedAt": "2026-12-08T11:37:00Z",
@@ -1725,8 +1725,7 @@
       "country": "France",
       "locality": "Marseille-Fos and Port-de-Bouc",
       "dateBasis": "verified-recovery",
-      "seenAt": "2026-12-09T08:00:00Z",
-      "activeThrough": "2026-12-15"
+      "seenAt": "2026-12-09T08:00:00Z"
     },
     {
       "id": "fws-reviewed-2026-12-09-korail-conditional-strike",
