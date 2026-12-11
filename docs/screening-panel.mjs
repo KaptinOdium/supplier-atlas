@@ -1,6 +1,6 @@
 import {summarizeSignals} from './screen-signals.mjs';
 import {decisionNames} from './screen-policy.mjs';
-import {createReportView, riskNames, riskType, setRiskOptions} from './risk-view.mjs?v=20261127-2';
+import {createReportView, riskNames, riskType, setRiskOptions} from './risk-view.mjs?v=20261211-1';
 import {matchOperationalReports} from './screen-operations.mjs?v=20261127-2';
 
 const signalLabels = { red: 'Active site incident', yellow: 'Needs review' };

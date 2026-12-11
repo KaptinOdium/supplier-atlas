@@ -1,53 +1,559 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><meta name="description" content="Screen your supplier list for current incidents and review site evidence on a private map."><title>Supplier Atlas</title><script src="theme-init.js?v=20261118-2"></script><link rel="stylesheet" href="style.css?v=20261123-1"><link rel="stylesheet" href="map.css?v=20261127-2"></head>
-<body>
-<header><a class="brand" href="./"><span class="brandmark" aria-hidden="true">◎</span><span>SUPPLIER<span class="muted"> ATLAS</span></span></a><span id="accountInfo" class="private" hidden></span><button type="button" class="quiet theme-toggle" data-theme-toggle aria-label="Switch to night mode" aria-pressed="false"><span data-theme-label>Night mode</span></button><button id="helpButton" class="quiet">How it works</button><button id="logoutButton" class="quiet" hidden>Sign out</button></header>
-<section id="authGate" class="authgate" aria-labelledby="loginTitle"><div class="authcard"><h1 id="loginTitle">Sign in to<br><span>Supplier Atlas.</span></h1><p class="lede">Sign in with your invited account to scan the shared supplier list and review site incidents.</p><form id="loginForm" hidden><label for="loginEmail">Email address</label><input id="loginEmail" name="email" type="email" autocomplete="username" required maxlength="254"><label for="loginPassword">Password</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" required><button id="loginButton" class="primary full" type="submit">Sign in</button></form><p id="authNotice" class="authnotice" role="status" aria-live="polite">Checking account service…</p><p class="tiny">Supplier records are stored in your private shared workspace. No supplier list is published to GitHub.</p></div><div class="authart" aria-hidden="true"><span class="orbit orbit1"></span><span class="orbit orbit2"></span><span class="orbit orbit3"></span><span class="networkdot dot1"></span><span class="networkdot dot2"></span><span class="networkdot dot3"></span><span class="networkdot dot4"></span></div></section>
-<main id="workspaceMain" hidden>
-<section class="scan-head" aria-labelledby="screenTitle">
-  <div class="scan-heading"><h1 id="screenTitle">Supplier screening</h1><p id="scanStatus" class="scan-summary" role="status">Loading supplier list…</p><p id="agentStatus" class="scan-summary" role="status"></p></div>
-  <button id="refreshScreening" class="primary" type="button" disabled>Scan all suppliers</button>
-</section>
-<section class="registry industry" aria-labelledby="industryTitle">
-  <div class="registryhead"><h2 id="industryTitle">Industry reports</h2>
-    <label>Report type <select id="industryFilter" disabled><option value="">All risk types</option></select></label>
-  </div>
-  <p id="industryStatus" class="industry-status" role="status"></p>
-  <ul id="industryList" class="industry-list"></ul>
-  <button id="moreReports" type="button" class="quiet smallbtn" hidden>Show more reports</button>
-</section>
-<section class="mapsection"><div class="maptoolbar"><div><h2 id="mapTitle">Supplier locations</h2><small id="mapVisibleCount"></small></div><div class="map-views"><label class="signal-filter"><input id="onlyFlagged" type="checkbox" checked aria-controls="mapwrap tableBody">Yellow or red suppliers only</label><div class="map-view-buttons"><button id="worldButton" class="quiet smallbtn">World</button><button id="europeButton" class="quiet smallbtn">Europe</button><button id="fitButton" class="quiet smallbtn">Fit suppliers</button></div></div></div><div class="mapwrap" id="mapwrap"><div id="detailMap" aria-label="Detailed supplier map"></div><svg id="map" viewBox="0 0 1000 500" role="img" aria-label="Interactive world supplier map. Use plus and minus to zoom or drag to pan." tabindex="0"><defs><pattern id="grid" width="83.333" height="83.333" patternUnits="userSpaceOnUse"><path d="M 83.333 0 L 0 0 0 83.333" fill="none" stroke="#d9e6ec" stroke-width=".5"/></pattern></defs><rect x="-3000" y="-3000" width="7000" height="7000" fill="#edf4f7"/><rect width="1000" height="500" fill="url(#grid)"/><g id="countries"></g><g id="dots"></g></svg><div class="zoom"><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button></div><div id="emptyMap" class="empty"><span aria-hidden="true">◎</span><b id="emptyMapTitle">No mapped suppliers</b><p id="emptyMapHint">Import a list to place your suppliers on the map.</p></div><div id="mapPopup" class="popup" hidden></div><div class="legend"><span><i class="dot signal-red" aria-hidden="true"></i>Active site incident</span><span><i class="dot signal-yellow" aria-hidden="true"></i>Needs review</span><span id="reportLegend" hidden><i class="dot report-location" aria-hidden="true"></i>Company report</span><span id="neutralLegend" hidden><i class="dot signal-neutral" aria-hidden="true"></i>Other supplier</span><span><b class="clusterkey">3</b>Supplier cluster</span></div><div id="fallbackAttribution" class="attribution">Map: <a href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener">Natural Earth</a> · Cities: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> · Online lookup: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div></div><p id="mapStatus" class="map-status" role="status" aria-live="polite"></p><p class="mapnote">Clusters show the highest signal among their suppliers. Select a dot to review the site.</p></section>
-<section class="registry screening scan-findings" aria-labelledby="findingsTitle">
-  <div class="registryhead"><h2 id="findingsTitle">Supplier findings</h2><label>Finding type <select id="findingsFilter" disabled><option value="">All risk types</option></select></label></div>
-  <div id="screeningResults"></div>
-  <details class="scan-sources">
-    <summary>Sources and screening rules <small id="scanCoverage"></small></summary>
-    <div id="screeningSources"></div>
-    <details class="screening-import">
-      <summary>Additional private register</summary>
-      <p>Include a screened JSON register with source references and decisions in this tab. Maximum 5 MB.</p>
-      <label for="privateRegister">Register file</label><input id="privateRegister" type="file" accept=".json,application/json" disabled>
-      <button id="removeRegister" class="quiet smallbtn" type="button" hidden>Remove register</button>
-      <p id="registerStatus" role="status"></p>
-    </details>
-  </details>
-</section>
-<details class="registry scan-tools">
-  <summary>Manage supplier list</summary>
-  <div class="management-content">
-    <p class="dataset-counts"><strong id="countAll">0</strong> suppliers · <strong id="countMapped">0</strong> mapped · <strong id="countCountries">0</strong> countries · <strong id="countReview">0</strong> with unresolved locations</p>
-    <div class="top-actions"><button id="reloadButton" class="quiet">Reload shared list</button><button id="saveButton" class="quiet" data-edit>Save shared list</button><button class="quiet" id="exportButton">Export CSV ↓</button><button class="quiet" id="exportPreviousButton" type="button" hidden>Export previous browser list</button></div>
-    <div class="savestate"><span id="saveState" role="status">Loading your shared list…</span><span id="roleNote"></span></div>
-    <div class="management-grid">
-      <section><h3>Import suppliers</h3><p class="small">Required columns: Name, DUNS, Country, City.</p><label class="upload" for="fileInput"><span aria-hidden="true">↑</span><b>Choose a supplier file</b><small>CSV / TSV · up to 10,000 rows</small></label><input id="fileInput" data-edit type="file" accept=".csv,.tsv,.txt" hidden><button id="templateButton" class="textbutton">Download column template ↓</button><label for="pasteInput" class="fieldlabel">Or paste your table</label><textarea id="pasteInput" data-edit rows="4" placeholder="Name&#9;DUNS&#9;Country&#9;City"></textarea><button id="importButton" data-edit class="quiet full">Import list</button><p class="tiny">Import replaces your working list. Save shared list to make changes available to your team. Optional Latitude and Longitude columns place dots immediately. DUNS stays text, including leading zeros.</p></section>
-      <section><h3>Resolve missing locations</h3><p class="small">Atlas first checks the city and country in its offline gazetteer. You can review ambiguous locations or allow an online lookup.</p><label class="consent"><input type="checkbox" id="lookupConsent" data-edit><span>Allow city + country lookups using OpenStreetMap Nominatim. Names and DUNS are never sent.</span></label><button id="locateButton" data-edit class="quiet full">Look up next 20 locations</button><button id="cancelButton" class="textbutton" hidden>Stop lookup</button><p class="tiny">Small, user-triggered batches only; 1 request per 1.2 seconds, cached in this session. Review ambiguous matches. For large lists, import coordinates.</p></section>
-    </div>
-    <button id="clearButton" data-edit class="textbutton danger">Clear working list</button><div id="notice" role="status" aria-live="polite"></div>
-  </div>
-</details>
-<details id="supplierRegister" class="registry scan-register"><summary>Supplier register</summary><div class="registryhead"><div class="filters"><input id="search" placeholder="Search name, DUNS or city" aria-label="Search suppliers"><select id="countryFilter" aria-label="Filter country"><option value="">All countries</option></select><select id="statusFilter" aria-label="Filter location status"><option value="">All locations</option><option value="mapped">Mapped</option><option value="review">Needs review</option><option value="warnings">Data warnings</option></select></div></div><div class="tablewrap"><table><thead><tr><th>SUPPLIER / DUNS</th><th>LOCATION</th><th>PRECISION</th><th>REVIEW</th><th></th></tr></thead><tbody id="tableBody"></tbody></table><p id="emptyTable" class="tableempty">Your imported suppliers will appear here.</p></div><div class="tablefooter"><span id="rowCount">0 rows</span><div id="registerPages" hidden><button type="button" class="quiet smallbtn" id="previousRows">Previous</button> <button type="button" class="quiet smallbtn" id="nextRows">Next</button></div></div></details>
-</main>
-<dialog id="editDialog"><form id="editForm"><div class="dialoghead"><div><p class="eyebrow">LOCATION REVIEW</p><h2 id="editName"></h2></div><button type="button" id="closeEdit" class="quiet" aria-label="Close">×</button></div><p id="editLocation" class="small"></p><div id="candidateList"></div><p class="small">Enter coordinates from a known address or verified source. Manual placement remains labelled "Provided coordinates".</p><div class="coordinputs"><label>Latitude<input name="lat" id="editLat" type="number" min="-90" max="90" step="any" required></label><label>Longitude<input name="lon" id="editLon" type="number" min="-180" max="180" step="any" required></label></div><button type="submit" class="primary">Save coordinates</button><button type="button" id="removeLocation" class="textbutton">Remove location</button></form></dialog>
-<dialog id="helpDialog"><h2>Screening and supplier locations</h2><p>1. Sign in with your invited account. You and your team see the same saved supplier list.</p><p>2. Import CSV/TSV, or paste Excel cells with a header row. Name, DUNS, Country and City are required columns.</p><p>3. City + country names are first matched privately against 34,214 GeoNames cities. Supply latitude/longitude for precise placement, or allow online city lookups for unmatched rows. Only those place names are sent to Nominatim when you start a lookup.</p><p>4. Review ambiguous or missing locations. Nearby suppliers are grouped into clusters. Click a cluster to zoom in; suppliers sharing the same coordinates open a list. Choose Show on map to focus a supplier. The map and register initially show suppliers with signals. Clear <b>Yellow or red suppliers only</b> to see the whole list. <b>Scan all suppliers</b> starts a new agent scan of public sources and checks every supplier. Opening the workspace loads your last successful agent scan. Blue dots locate companies named in industry reports. Red dots indicate active site incidents. Yellow dots indicate findings that need review.</p><p>5. Click <b>Save shared list</b> to update the private shared workspace. Imports, coordinate edits and clearing stay unsaved until then. If someone else saves first, reload their version before saving again. Export CSV to download the filtered rows.</p><p><b>Accuracy:</b> city-centre dots are approximate. DUNS values are preserved, not validated against D&amp;B. A factory address is needed for site-level verification.</p><p><b>Privacy:</b> supplier data is retrieved only after sign-in and membership checks. Signing out clears the working list from this tab. Downloaded CSV files remain on your computer.</p><p>Offline city data: <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. cities15000 downloaded 12 November 2026. The gazetteer is not a complete list of smaller towns.</p><p><b>Map:</b> detailed street and city maps from <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, rendered with MapLibre. The map service receives requests for the areas you view; supplier names and DUNS are not sent. Map resources load after sign-in. If detailed maps are unavailable, a basic world map remains usable.</p><p><b>Lookup service:</b> small one-off batches only. <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">Nominatim usage policy</a> · <a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noopener">Privacy policy</a>.</p><button id="closeHelp" class="primary">Got it</button></dialog><script type="module" src="theme.mjs?v=20261118-2"></script><script type="module" src="app.mjs?v=20261127-2"></script>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      name="description"
+      content="Screen your supplier list for current incidents and review site evidence on a private map."
+    />
+    <title>Supplier Atlas</title>
+    <script src="theme-init.js?v=20261118-2"></script>
+    <link rel="icon" href="atlas.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css?v=20261211-1" />
+    <link rel="stylesheet" href="map.css?v=20261211-1" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./">
+        <img src="atlas.svg" width="36" height="36" alt="" />
+        Supplier Atlas
+      </a>
+      <nav aria-label="Workspace">
+        <button type="button" data-jump="workspaceMain">Overview</button>
+        <button type="button" data-jump="reports">Reports</button>
+        <button type="button" data-jump="findings">Findings</button>
+        <button type="button" data-jump="supplierRegister">Suppliers</button>
+      </nav>
+      <div class="header-end">
+        <span id="accountInfo" class="private" hidden></span>
+        <button id="helpButton" class="quiet" aria-label="How it works" title="How it works">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9 9a3 3 0 1 1 5 2.2l-2 1.6V14m0 3v.05" />
+          </svg>
+          <span>How it works</span>
+        </button>
+        <button type="button" class="quiet theme-toggle" data-theme-toggle aria-label="Switch to night mode" aria-pressed="false">
+          <span data-theme-label>Night mode</span>
+        </button>
+        <button id="logoutButton" class="quiet" aria-label="Sign out" title="Sign out" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H5v16h5m5-13 5 5-5 5m5-5H9" /></svg>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </header>
+    <section id="authGate" class="authgate" aria-labelledby="loginTitle">
+      <div class="authart" aria-hidden="true">
+        <div class="art-copy">
+          <div class="art-label">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" />
+            </svg>
+            Global supplier monitoring
+          </div>
+          <p>
+            Track risk across your
+            <br />
+            supplier network.
+          </p>
+        </div>
+        <img src="network.svg" width="1000" height="1000" alt="" />
+      </div>
+      <div class="auth-panel">
+        <div class="authcard">
+          <h1 id="loginTitle">Sign in</h1>
+          <p class="lede">Use your invited account to open Supplier Atlas.</p>
+          <form id="loginForm" hidden>
+            <label for="loginEmail">Email address</label>
+            <div class="field">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="2.5" y="5" width="19" height="14" rx="3" />
+                <path d="m3.5 6.5 8.5 6 8.5-6" />
+              </svg>
+              <input
+                id="loginEmail"
+                name="email"
+                placeholder="you@company.com"
+                type="email"
+                autocomplete="username"
+                required
+                maxlength="254"
+              />
+            </div>
+            <label for="loginPassword">Password</label>
+            <div class="field">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="4" y="10" width="16" height="11" rx="2" />
+                <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+              </svg>
+              <input
+                id="loginPassword"
+                name="password"
+                placeholder="Enter your password"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                class="reveal"
+                id="showPassword"
+                aria-label="Show password"
+                aria-controls="loginPassword"
+                aria-pressed="false"
+              >
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="2.8" />
+                  <path class="slash" d="M3 3l18 18" />
+                </svg>
+              </button>
+            </div>
+            <button id="loginButton" class="primary full" type="submit">
+              Sign in
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg>
+            </button>
+          </form>
+          <p id="authNotice" class="authnotice" role="status" aria-live="polite">Checking account service…</p>
+          <p class="privacy">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Zm-4 9 3 3 5-5" />
+            </svg>
+            Supplier records are private to your team.
+          </p>
+          <noscript>Enable JavaScript to sign in.</noscript>
+        </div>
+      </div>
+    </section>
+    <main id="workspaceMain" hidden tabindex="-1">
+      <section class="scan-head" aria-labelledby="screenTitle">
+        <div class="scan-heading">
+          <h1 id="screenTitle">Supplier screening</h1>
+          <div class="scan-state">
+            <p id="scanStatus" class="scan-summary" role="status">Loading supplier list…</p>
+            <button id="coverageHint" class="textbutton" type="button" data-jump="sources" hidden>Partial coverage</button>
+          </div>
+        </div>
+        <div class="scan-actions">
+          <button class="quiet" type="button" data-jump="management">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 6h12m4 0h2M3 12h3m4 0h11M3 18h10m4 0h4" />
+              <circle cx="17" cy="6" r="2" />
+              <circle cx="8" cy="12" r="2" />
+              <circle cx="15" cy="18" r="2" />
+            </svg>
+            Manage list
+          </button>
+          <button id="refreshScreening" class="primary" type="button" disabled>Scan all suppliers</button>
+        </div>
+      </section>
+      <section class="stats" aria-label="Supplier network">
+        <div class="metric building">
+          <div class="tile-icon">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 21h18M5 21V5l9-2v18M14 9l5 2v10M9 8h1m-1 4h1m-1 4h1" />
+            </svg>
+          </div>
+          <div>
+            <span>Suppliers</span>
+            <strong id="countAll">—</strong>
+            <small>
+              <span id="countMapped">—</span>
+              mapped
+            </small>
+          </div>
+        </div>
+        <div class="metric globe">
+          <div class="tile-icon">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <ellipse cx="12" cy="12" rx="4" ry="9" />
+              <path d="M3 12h18" />
+            </svg>
+          </div>
+          <div>
+            <span>Countries</span>
+            <strong id="countCountries">—</strong>
+          </div>
+        </div>
+        <div class="metric alert">
+          <div class="tile-icon">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M10.4 4a1.86 1.86 0 0 1 3.2 0l8 14a1.83 1.83 0 0 1-1.6 2.8H4A1.83 1.83 0 0 1 2.4 18Z M12 9v4m0 3v.2" />
+            </svg>
+          </div>
+          <div>
+            <span>Active site incidents</span>
+            <strong id="countRed">—</strong>
+          </div>
+        </div>
+        <div class="metric bell">
+          <div class="tile-icon">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M10 20a2 2 0 0 0 4 0M5 10a7 7 0 0 1 14 0c0 3 2 5 2 7H3c0-2 2-4 2-7Z" />
+            </svg>
+          </div>
+          <div>
+            <span>Needs review</span>
+            <strong id="countYellow">—</strong>
+          </div>
+        </div>
+      </section>
+      <div class="overview">
+        <section class="mapsection" aria-labelledby="mapTitle" id="locations">
+          <div class="mapcard">
+            <div class="maptoolbar">
+              <div>
+                <h2>
+                  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Zm6-3v15m6-12v15" />
+                  </svg>
+                  <span id="mapTitle">Supplier locations</span>
+                </h2>
+                <small id="mapVisibleCount"></small>
+              </div>
+              <div class="map-views">
+                <label class="signal-filter">
+                  <input id="onlyFlagged" type="checkbox" checked aria-controls="mapwrap tableBody" />
+                  Yellow or red suppliers only
+                </label>
+                <div class="map-view-buttons">
+                  <button id="worldButton" class="quiet smallbtn">World</button>
+                  <button id="europeButton" class="quiet smallbtn">Europe</button>
+                  <button id="fitButton" class="quiet smallbtn">Fit suppliers</button>
+                </div>
+              </div>
+            </div>
+            <div class="mapwrap" id="mapwrap">
+              <div id="detailMap" aria-label="Detailed supplier map"></div>
+              <svg
+                id="map"
+                viewBox="0 0 1000 500"
+                role="img"
+                aria-label="Interactive world supplier map. Use plus and minus to zoom or drag to pan."
+                tabindex="0"
+              >
+                <defs>
+                  <pattern id="grid" width="83.333" height="83.333" patternUnits="userSpaceOnUse">
+                    <path d="M 83.333 0 L 0 0 0 83.333" fill="none" stroke="#d9e6ec" stroke-width=".5" />
+                  </pattern>
+                </defs>
+                <rect x="-3000" y="-3000" width="7000" height="7000" fill="#edf4f7" />
+                <rect width="1000" height="500" fill="url(#grid)" />
+                <g id="countries"></g>
+                <g id="dots"></g>
+              </svg>
+              <div class="zoom">
+                <button id="zoomIn" aria-label="Zoom in">+</button>
+                <button id="zoomOut" aria-label="Zoom out">−</button>
+              </div>
+              <div id="emptyMap" class="empty">
+                <span aria-hidden="true">◎</span>
+                <b id="emptyMapTitle">No mapped suppliers</b>
+                <p id="emptyMapHint">Import a list to place your suppliers on the map.</p>
+              </div>
+              <div id="mapPopup" class="popup" hidden></div>
+              <div class="legend">
+                <span>
+                  <i class="dot signal-red" aria-hidden="true"></i>
+                  Active site incident
+                </span>
+                <span>
+                  <i class="dot signal-yellow" aria-hidden="true"></i>
+                  Needs review
+                </span>
+                <span id="reportLegend" hidden>
+                  <i class="dot report-location" aria-hidden="true"></i>
+                  Company report
+                </span>
+                <span id="neutralLegend" hidden>
+                  <i class="dot signal-neutral" aria-hidden="true"></i>
+                  Other supplier
+                </span>
+                <span>
+                  <b class="clusterkey">3</b>
+                  Supplier cluster
+                </span>
+              </div>
+              <div id="fallbackAttribution" class="attribution">
+                Map:
+                <a href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener">Natural Earth</a>
+                · Cities:
+                <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>
+                · Online lookup:
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+              </div>
+            </div>
+          </div>
+          <div class="mapfoot">
+            <p id="mapStatus" class="map-status" role="status" aria-live="polite"></p>
+            <p class="mapnote">Clusters show the highest signal. Select a dot for details.</p>
+          </div>
+        </section>
+        <section id="reports" class="registry industry" aria-labelledby="industryTitle">
+          <div class="registryhead">
+            <h2 id="industryTitle">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M6 4h15v14a2 2 0 0 1-2 2H5c-1 0-2-1-2-2V8h3m0-4v14q0 2-1 2m5-11h7m-7 4h7m-7 3h4" />
+              </svg>
+              Industry reports
+            </h2>
+            <label>
+              <span class="sr-only">Report type</span>
+              <select id="industryFilter" disabled>
+                <option value="">All risk types</option>
+              </select>
+            </label>
+          </div>
+          <p id="industryStatus" class="industry-status" role="status"></p>
+          <div class="feed" tabindex="0" role="region" aria-label="Public report list">
+            <ul id="industryList" class="industry-list"></ul>
+            <button id="moreReports" type="button" class="quiet smallbtn" hidden>Show more reports</button>
+          </div>
+        </section>
+      </div>
+      <section id="findings" class="registry screening scan-findings" aria-labelledby="findingsTitle">
+        <div class="registryhead">
+          <h2 id="findingsTitle">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <path d="m12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5" />
+            </svg>
+            Supplier findings
+          </h2>
+          <label>
+            Finding type
+            <select id="findingsFilter" disabled>
+              <option value="">All risk types</option>
+            </select>
+          </label>
+        </div>
+        <p id="agentStatus" class="scan-summary" role="status"></p>
+        <div id="screeningResults"></div>
+        <details class="scan-sources" id="sources">
+          <summary>
+            Sources and screening rules
+            <small id="scanCoverage"></small>
+          </summary>
+          <div id="screeningSources"></div>
+          <details class="screening-import">
+            <summary>Additional private register</summary>
+            <p>Include a screened JSON register with source references and decisions in this tab. Maximum 5 MB.</p>
+            <label for="privateRegister">Register file</label>
+            <input id="privateRegister" type="file" accept=".json,application/json" disabled />
+            <button id="removeRegister" class="quiet smallbtn" type="button" hidden>Remove register</button>
+            <p id="registerStatus" role="status"></p>
+          </details>
+        </details>
+      </section>
+      <details class="registry scan-tools" id="management">
+        <summary>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 6h12m4 0h2M3 12h3m4 0h11M3 18h10m4 0h4" />
+            <circle cx="17" cy="6" r="2" />
+            <circle cx="8" cy="12" r="2" />
+            <circle cx="15" cy="18" r="2" />
+          </svg>
+          Manage supplier list
+        </summary>
+        <div class="management-content">
+          <p class="dataset-counts">
+            <strong id="countReview">0</strong>
+            suppliers with unresolved locations
+          </p>
+          <div class="top-actions">
+            <button id="reloadButton" class="quiet">Reload shared list</button>
+            <button id="saveButton" class="quiet" data-edit>Save shared list</button>
+            <button class="quiet" id="exportButton">Export CSV ↓</button>
+            <button class="quiet" id="exportPreviousButton" type="button" hidden>Export previous browser list</button>
+          </div>
+          <div class="savestate">
+            <span id="saveState" role="status">Loading your shared list…</span>
+            <span id="roleNote"></span>
+          </div>
+          <div class="management-grid">
+            <section>
+              <h3>Import suppliers</h3>
+              <p class="small">Required columns: Name, DUNS, Country, City.</p>
+              <label class="upload" for="fileInput">
+                <span aria-hidden="true">↑</span>
+                <b>Choose a supplier file</b>
+                <small>CSV / TSV · up to 10,000 rows</small>
+              </label>
+              <input id="fileInput" data-edit type="file" accept=".csv,.tsv,.txt" hidden />
+              <button id="templateButton" class="textbutton">Download column template ↓</button>
+              <label for="pasteInput" class="fieldlabel">Or paste your table</label>
+              <textarea id="pasteInput" data-edit rows="4" placeholder="Name&#9;DUNS&#9;Country&#9;City"></textarea>
+              <button id="importButton" data-edit class="quiet full">Import list</button>
+              <p class="tiny">
+                Import replaces your working list. Save shared list to make changes available to your team. Optional Latitude and
+                Longitude columns place dots immediately. DUNS stays text, including leading zeros.
+              </p>
+            </section>
+            <section>
+              <h3>Resolve missing locations</h3>
+              <p class="small">
+                Atlas first checks the city and country in its offline gazetteer. You can review ambiguous locations or allow an
+                online lookup.
+              </p>
+              <label class="consent">
+                <input type="checkbox" id="lookupConsent" data-edit />
+                <span>Allow city + country lookups using OpenStreetMap Nominatim. Names and DUNS are never sent.</span>
+              </label>
+              <button id="locateButton" data-edit class="quiet full">Look up next 20 locations</button>
+              <button id="cancelButton" class="textbutton" hidden>Stop lookup</button>
+              <p class="tiny">
+                Small, user-triggered batches only; 1 request per 1.2 seconds, cached in this session. Review ambiguous matches.
+                For large lists, import coordinates.
+              </p>
+            </section>
+          </div>
+          <button id="clearButton" data-edit class="textbutton danger">Clear working list</button>
+          <div id="notice" role="status" aria-live="polite"></div>
+        </div>
+      </details>
+      <details id="supplierRegister" class="registry scan-register">
+        <summary>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 10h18M9 10v10M3 15h18" />
+          </svg>
+          Supplier register
+        </summary>
+        <div class="registryhead">
+          <div class="filters">
+            <input id="search" placeholder="Search name, DUNS or city" aria-label="Search suppliers" />
+            <select id="countryFilter" aria-label="Filter country">
+              <option value="">All countries</option>
+            </select>
+            <select id="statusFilter" aria-label="Filter location status">
+              <option value="">All locations</option>
+              <option value="mapped">Mapped</option>
+              <option value="review">Needs review</option>
+              <option value="warnings">Data warnings</option>
+            </select>
+          </div>
+        </div>
+        <div class="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SUPPLIER / DUNS</th>
+                <th>LOCATION</th>
+                <th>PRECISION</th>
+                <th>REVIEW</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+          </table>
+          <p id="emptyTable" class="tableempty">Your imported suppliers will appear here.</p>
+        </div>
+        <div class="tablefooter">
+          <span id="rowCount">0 rows</span>
+          <div id="registerPages" hidden>
+            <button type="button" class="quiet smallbtn" id="previousRows">Previous</button>
+            <button type="button" class="quiet smallbtn" id="nextRows">Next</button>
+          </div>
+        </div>
+      </details>
+    </main>
+    <dialog id="editDialog">
+      <form id="editForm">
+        <div class="dialoghead">
+          <div>
+            <p class="eyebrow">LOCATION REVIEW</p>
+            <h2 id="editName"></h2>
+          </div>
+          <button type="button" id="closeEdit" class="quiet" aria-label="Close">×</button>
+        </div>
+        <p id="editLocation" class="small"></p>
+        <div id="candidateList"></div>
+        <p class="small">
+          Enter coordinates from a known address or verified source. Manual placement remains labelled "Provided coordinates".
+        </p>
+        <div class="coordinputs">
+          <label>
+            Latitude
+            <input name="lat" id="editLat" type="number" min="-90" max="90" step="any" required />
+          </label>
+          <label>
+            Longitude
+            <input name="lon" id="editLon" type="number" min="-180" max="180" step="any" required />
+          </label>
+        </div>
+        <button type="submit" class="primary">Save coordinates</button>
+        <button type="button" id="removeLocation" class="textbutton">Remove location</button>
+      </form>
+    </dialog>
+    <dialog id="helpDialog">
+      <h2>Screening and supplier locations</h2>
+      <p>1. Sign in with your invited account. You and your team see the same saved supplier list.</p>
+      <p>2. Import CSV/TSV, or paste Excel cells with a header row. Name, DUNS, Country and City are required columns.</p>
+      <p>
+        3. City + country names are first matched privately against 34,214 GeoNames cities. Supply latitude/longitude for precise
+        placement, or allow online city lookups for unmatched rows. Only those place names are sent to Nominatim when you start a
+        lookup.
+      </p>
+      <p>
+        4. Review ambiguous or missing locations. Nearby suppliers are grouped into clusters. Click a cluster to zoom in;
+        suppliers sharing the same coordinates open a list. Choose Show on map to focus a supplier. The map and register initially
+        show suppliers with signals. Clear
+        <b>Yellow or red suppliers only</b>
+        to see the whole list.
+        <b>Scan all suppliers</b>
+        starts a new agent scan of public sources and checks every supplier. Opening the workspace loads your last successful
+        agent scan. Blue dots locate companies named in industry reports. Red dots indicate active site incidents. Yellow dots
+        indicate findings that need review.
+      </p>
+      <p>
+        5. Click
+        <b>Save shared list</b>
+        to update the private shared workspace. Imports, coordinate edits and clearing stay unsaved until then. If someone else
+        saves first, reload their version before saving again. Export CSV to download the filtered rows.
+      </p>
+      <p>
+        <b>Accuracy:</b>
+        city-centre dots are approximate. DUNS values are preserved, not validated against D&amp;B. A factory address is needed
+        for site-level verification.
+      </p>
+      <p>
+        <b>Privacy:</b>
+        supplier data is retrieved only after sign-in and membership checks. Signing out clears the working list from this tab.
+        Downloaded CSV files remain on your computer.
+      </p>
+      <p>
+        Offline city data:
+        <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>
+        ,
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+        . cities15000 downloaded 12 November 2026. The gazetteer is not a complete list of smaller towns.
+      </p>
+      <p>
+        <b>Map:</b>
+        detailed street and city maps from
+        <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>
+        , rendered with MapLibre. The map service receives requests for the areas you view; supplier names and DUNS are not sent.
+        Map resources load after sign-in. If detailed maps are unavailable, a basic world map remains usable.
+      </p>
+      <p>
+        <b>Lookup service:</b>
+        small one-off batches only.
+        <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener">
+          Nominatim usage policy
+        </a>
+        ·
+        <a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noopener">Privacy policy</a>
+        .
+      </p>
+      <button id="closeHelp" class="primary">Got it</button>
+    </dialog>
+    <script type="module" src="controls.mjs?v=20261211-1"></script>
+    <script type="module" src="theme.mjs?v=20261118-2"></script>
+    <script type="module" src="app.mjs?v=20261211-1"></script>
+  </body>
+</html>

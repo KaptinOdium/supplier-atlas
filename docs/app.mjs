@@ -1,13 +1,13 @@
 import {norm,parseSuppliers,csvExport,point} from './core.mjs';
 import {AuthClient,configured,AccessError,ConflictError} from './auth-core.mjs?v=20261124-1';
 import {setIdentity} from './auth-state.mjs';
-import {createSupplierMap} from './map-view.mjs?v=20261127-2';
+import {createSupplierMap} from './map-view.mjs?v=20261211-1';
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';let lastLookupAt=0;let rows=[],world=[],cities=[],cityIndex=new Map(),countryIndex=new Map(),cache=new Map(),selected=null,busy=false,cancel=false,view=[0,0,1000,500];
 let auth=null,identity=null,revision=0,dirty=false,saving=false,loading=false,loaded=false,epoch=0,checking=false,lookupAbort=null;
 let detailMap=null,detailReady=false,mapAttempt=0,mapAbort=null,detailLoading=false;
 let pendingDuns = '', linkedPopupRow = null;
 let reportLocations = [], pendingReport = '', selectedReport = '';
-import {createScreeningPanel} from './screening-panel.mjs?v=20261127-2';
+import {createScreeningPanel} from './screening-panel.mjs?v=20261211-1';
 import {readPrivateRegister} from './screen-register.mjs';
 import {loadHazardLeads} from './screen-hazards.mjs?v=20261123-1';
 import {loadGdacs} from './screen-gdacs.mjs?v=20261123-1';
@@ -42,7 +42,7 @@ window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')recheck();});
 window.addEventListener('pageshow',()=>{if(identity)recheck();});
 setInterval(recheck,60000);
-const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').style.color=error?'#a04848':'';};
+const notice=(text,error=false)=>{$('notice').textContent=text;$('notice').style.color=error?'var(--danger)':'';};
 const hasPoint=r=>Number.isFinite(r.lat)&&Number.isFinite(r.lon);const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 function download(name,content){const u=URL.createObjectURL(new Blob(['\uFEFF'+content],{type:'text/csv;charset=utf-8'}));const a=el('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 const previousListKey='supplier-atlas-v1';
@@ -241,6 +241,11 @@ function closeMapPopup() {
 function updateSignals(groups,{state}={state:'idle'}) {
   const previousState=screeningState;
   screeningState=state;
+  const hasResults = rows.length > 0 && (state === 'complete' || state === 'partial');
+  $('coverageHint').hidden = state !== 'partial';
+  const red = groups.filter(group=>group.level === 'red').length;
+  $('countRed').textContent = hasResults ? red.toLocaleString() : '—';
+  $('countYellow').textContent = hasResults ? (groups.length-red).toLocaleString() : '—';
   const changed=groups.length!==signalsById.size || groups.some(group=>signalsById.get(group.supplier.id)!==group.level);
   if (!changed && state===previousState) return;
   if (changed) {
@@ -448,4 +453,4 @@ async function startDetailedMap(requestEpoch){
 async function initializeMap(){const results=await Promise.allSettled([fetch('./world-map.json').then(r=>{if(!r.ok)throw Error();return r.json();}),loadCities()]);if(results[0].status==='fulfilled')world=results[0].value;for(const c of world)$('countries').append(svg('path',{d:c.d}));if(results[1].status==='fulfilled')cities=results[1].value;buildIndex();if(results.some(r=>r.status==='rejected'))notice('Some map resources could not load. Imported coordinates still work; reload to retry.',true);}
 let mapReady=null;
 function prepareMap(){return mapReady??=initializeMap().catch(()=>notice('Map resources could not load. Reload to try again.',true));}
-async function start(){controls();try{const response=await fetch('./config.json',{cache:'no-store'});if(!response.ok)throw Error('Login setup is not finished yet. The supplier workspace remains locked.');const config=configured(await response.json());if(!config)throw Error('Login setup is not finished yet. The supplier workspace remains locked until the account service is connected.');let storage=null;try{storage=sessionStorage;}catch{}auth=new AuthClient(config,{storage});$('loginForm').hidden=false;$('authNotice').textContent='Sign in with your invited account.';if(auth.session){try{await openWorkspace(await auth.verify());}catch(e){lock(e.message);await auth.signOut();}}}catch(e){$('loginForm').hidden=true;lock(e.message);}render();}start();
+async function start(){controls();try{const response=await fetch('./config.json',{cache:'no-store'});if(!response.ok)throw Error('Login setup is not finished yet. The supplier workspace remains locked.');const config=configured(await response.json());if(!config)throw Error('Login setup is not finished yet. The supplier workspace remains locked until the account service is connected.');let storage=null;try{storage=sessionStorage;}catch{}auth=new AuthClient(config,{storage});$('loginForm').hidden=false;$('authNotice').textContent='';if(auth.session){try{await openWorkspace(await auth.verify());}catch(e){lock(e.message);await auth.signOut();}}}catch(e){$('loginForm').hidden=true;lock(e.message);}render();}start();

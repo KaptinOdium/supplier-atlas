@@ -151,7 +151,7 @@ export async function createSupplierMap({ container, onSelect = () => {}, onRepo
     map.setStyle(STYLES[theme]);
   }
   try {
-    map = new api.Map({ container: host, style: STYLES[theme], center: [12, 28], zoom: 1.5, minZoom: 1, maxZoom: 19,
+    map = new api.Map({ container: host, style: STYLES[theme], center: [12, 28], zoom: 1.5, minZoom: -1, maxZoom: 19,
       attributionControl: true, cooperativeGestures: false, renderWorldCopies: true, maxPitch: 0, pitchWithRotate: false,
       dragRotate: false, touchPitch: false, canvasContextAttributes: { antialias: true } });
     map.touchZoomRotate.disableRotation();
@@ -221,9 +221,25 @@ export async function createSupplierMap({ container, onSelect = () => {}, onRepo
         if (map.getLayer(SELECTED)) map.setFilter(SELECTED, ['==', ['get', 'supplierId'], selectedId]);
         map.easeTo({center: feature.geometry.coordinates, zoom: 9, duration: motion});
       },
-      fit(rows = currentRows) { if (!live()) return; const bounds = supplierBounds(rows); if (!bounds) return this.world(); map.fitBounds(bounds, { padding: { top: 65, bottom: 85, left: 55, right: 55 }, maxZoom: 11, duration: motion }); },
-      world() { if (live()) map.easeTo({ center: [12, 28], zoom: 1.5, bearing: 0, pitch: 0, duration: motion }); },
-      europe() { if (live()) map.fitBounds([[-15, 34], [38, 67]], { padding: 35, duration: motion }); },
+      fit(rows = currentRows) {
+        if (!live()) return;
+        const bounds = supplierBounds(rows);
+        if (!bounds) return this.world();
+        // Keep pins clear of the zoom controls and the legend, which wraps on phones.
+        const legend = container.closest('.mapwrap')?.querySelector('.legend');
+        const bottom = (legend?.offsetHeight || 36) + 70;
+        map.fitBounds(bounds, {
+          padding: { top: 42, bottom, left: 32, right: 76 }, maxZoom: 11, duration: motion
+        });
+      },
+      world() {
+        if (live()) map.fitBounds([[-179, -56], [179, 73]], { padding: 4, duration: motion });
+      },
+      europe() {
+        if (live()) map.fitBounds([[-15, 34], [38, 67]], {
+          padding: {top: 22, bottom: 96, left: 22, right: 48}, duration: motion
+        });
+      },
       zoom(factor) { if (live() && Number.isFinite(factor) && factor > 0) map.zoomTo(map.getZoom() - Math.log2(factor), { duration: reducedMotion ? 0 : 250 }); },
       focus(row) { if (!live() || !mapRows([row]).length) return; selectedId = row.id; if (map.getLayer(SELECTED)) map.setFilter(SELECTED, ['==', ['get', 'supplierId'], selectedId]); map.easeTo({ center: [row.lon, Math.max(-85.051129, Math.min(85.051129, row.lat))], zoom: Math.max(map.getZoom(), 10), duration: motion }); },
       resize() { if (live()) map.resize(); },

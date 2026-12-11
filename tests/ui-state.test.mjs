@@ -220,6 +220,8 @@ test('the full-list scan updates yellow and red suppliers regardless of the regi
   assert.deepEqual(gdacsRequests,[[3,false],[3,true]]);
   assert.equal(projectRequests,2);
   assert.match(f.nodes.get('scanStatus').textContent,/3 suppliers scanned.*1 red.*1 yellow/);
+  assert.equal(f.nodes.get('countRed').textContent,'1');
+  assert.equal(f.nodes.get('countYellow').textContent,'1');
   assert.deepEqual(descendants(findings(f)).filter(n=>n.className==='scan-dot').map(n=>n.attrs['data-level']),['red','yellow']);
   const details=openEvidence(f);
   for(const expected of ['Example Automotive GmbH','Elsewhere AG','Active site incident','Needs review','Plant fire stops production','Project flood watch','Employer statement','Global Incident Tracker','Local hazard lead.','GDACS','Cyclone report']) assert.ok(details.includes(expected),expected);
@@ -307,6 +309,8 @@ test('partial or unavailable sources remain explicit and a local file can supply
     projectLoad:async()=>{throw Error('Register unavailable.');}});
   await f.login('valid-password');await settled();
   assert.match(f.nodes.get('scanStatus').textContent,/unavailable/i);
+  assert.equal(f.nodes.get('countRed').textContent,'—');
+  assert.equal(f.nodes.get('countYellow').textContent,'—');
   assert.match(f.nodes.get('scanCoverage').textContent,/unavailable/i);
   assert.doesNotMatch(nodeText(findings(f)),/no supplier signals/i);
   const file={name:'register.json',size:500,text:async()=>JSON.stringify(registerFor('Private Supplier','Private observation'))};
@@ -522,6 +526,8 @@ test('DUNS link waits for authentication, screening and the detailed map, then o
   assert.equal(f.nodes.get('onlyFlagged').checked,true);
   assert.match(nodeText(f.nodes.get('mapPopup')),/Named plant.*Needs review/);
   assert.match(f.nodes.get('scanStatus').textContent,/Checking/);
+  assert.equal(f.nodes.get('countRed').textContent,'—');
+  assert.equal(f.nodes.get('countYellow').textContent,'—');
   finishHazard();await settled();
   assert.equal(f.nodes.get('mapPopup').hidden,false);
   assert.match(nodeText(f.nodes.get('mapPopup')),/Named plant.*Active site incident/);

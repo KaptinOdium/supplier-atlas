@@ -74,13 +74,17 @@ export function createReportView(document, onShowReport) {
     const time = stamp && Number.isFinite(stamp.getTime()) ? ' · Updated ' +
       stamp.toLocaleString('en-GB',{timeZone:'Europe/Prague',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) + ' Prague' : '';
     status.textContent = (items.length ? items.length + ' current public report' + (items.length === 1 ? '' : 's') :
-      'No current qualifying reports in the sources checked') + time + '. Supplier matches appear under Supplier findings.';
+      'No current qualifying reports in the sources checked') + time;
     for (const report of items.slice(0,limit)) {
       const entry = document.createElement('li'), link = document.createElement('a'), meta = document.createElement('small');
       link.textContent = report.title; link.href = report.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      meta.textContent = [riskNames[report.category], report.publisher,
+      const tag = document.createElement('span');
+      tag.className = 'risk-tag';
+      tag.setAttribute('data-category', report.category);
+      tag.textContent = riskNames[report.category] || riskNames.other;
+      meta.textContent = [report.publisher,
         (timeLabels[report.dateBasis] || '') + reportTimestamp(report).slice(0,10)].filter(Boolean).join(' · ');
-      entry.append(meta,link);
+      entry.append(tag,link,meta);
       if (report.summary) {
         const summary=document.createElement('p');summary.textContent=report.summary;entry.append(summary);
       }
