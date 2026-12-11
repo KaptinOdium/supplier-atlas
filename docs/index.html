@@ -12,7 +12,7 @@
     <script src="theme-init.js?v=20261118-2"></script>
     <link rel="icon" href="atlas.svg" type="image/svg+xml" />
     <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="style.css?v=20261211-1" />
+    <link rel="stylesheet" href="style.css?v=20261211-2" />
     <link rel="stylesheet" href="map.css?v=20261211-1" />
   </head>
   <body>
@@ -136,7 +136,7 @@
           <h1 id="screenTitle">Supplier screening</h1>
           <div class="scan-state">
             <p id="scanStatus" class="scan-summary" role="status">Loading supplier list…</p>
-            <button id="coverageHint" class="textbutton" type="button" data-jump="sources" hidden>Partial coverage</button>
+            <button id="coverageHint" class="textbutton" type="button" data-jump="coveragePanel" hidden>Review coverage gaps</button>
           </div>
         </div>
         <div class="scan-actions">
@@ -204,6 +204,49 @@
           </div>
         </div>
       </section>
+      <details class="registry coverage" id="coveragePanel" hidden>
+        <summary>
+          <span class="coverage-title">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 3v9h9M6 17l6-5" />
+            </svg>
+            Coverage
+          </span>
+          <span id="coverageState"></span>
+          <span id="coverageSummary" aria-live="polite"></span>
+        </summary>
+        <div class="coverage-tools">
+          <div class="coverage-tabs" role="group" aria-label="Coverage breakdown">
+            <button id="coverageSources" type="button" aria-controls="coverageRows" aria-pressed="true">Sources</button>
+            <button id="coverageCountries" type="button" aria-controls="coverageRows" aria-pressed="false">Countries</button>
+            <button id="coverageCategories" type="button" aria-controls="coverageRows" aria-pressed="false">Categories</button>
+          </div>
+          <div class="coverage-filters">
+            <input id="coverageSearch" type="search" aria-label="Search coverage" autocomplete="off" placeholder="Search sources" />
+            <label><input id="coverageGaps" type="checkbox" /> Gaps only</label>
+          </div>
+        </div>
+        <p id="coverageNote"></p>
+        <div class="tablewrap" tabindex="0" role="region" aria-label="Coverage details">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col" id="coverageColumn">Source</th>
+                <th scope="col">Status</th>
+                <th scope="col">Records</th>
+                <th scope="col">Last check (Prague)</th>
+              </tr>
+            </thead>
+            <tbody id="coverageRows"></tbody>
+          </table>
+          <p id="coverageEmpty" class="tableempty" hidden></p>
+        </div>
+        <div class="coverage-foot">
+          <span id="coverageCount" role="status"></span>
+          <button type="button" class="textbutton" data-jump="sources">Sources and screening rules ↓</button>
+        </div>
+      </details>
       <div class="overview">
         <section class="mapsection" aria-labelledby="mapTitle" id="locations">
           <div class="mapcard">
@@ -511,7 +554,13 @@
         indicate findings that need review.
       </p>
       <p>
-        5. Click
+          5. Open <b>Coverage</b> and select <b>Gaps only</b> to see pending, limited or failed checks.
+          Country and category checks run in batches. The browser checks for new incident results every 15 minutes
+          while the workspace is visible. <b>Checks complete</b> means the configured checks succeeded.
+          Local incidents may still go unreported.
+        </p>
+        <p>
+          6. Click
         <b>Save shared list</b>
         to update the private shared workspace. Imports, coordinate edits and clearing stay unsaved until then. If someone else
         saves first, reload their version before saving again. Export CSV to download the filtered rows.
@@ -554,6 +603,6 @@
     </dialog>
     <script type="module" src="controls.mjs?v=20261211-1"></script>
     <script type="module" src="theme.mjs?v=20261118-2"></script>
-    <script type="module" src="app.mjs?v=20261211-1"></script>
+    <script type="module" src="app.mjs?v=20261211-2"></script>
   </body>
 </html>

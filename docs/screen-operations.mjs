@@ -273,7 +273,8 @@ export function matchOperationalLeads(suppliers, data, {now=Date.now(), countryC
     (data.liveFallback ? ' Partial coverage: live GDELT discovery was used because the scheduled source snapshot was unavailable or stale.' : '')+
     (age>24*hour ? ' Snapshot is over 24 hours old.' : '')+' Headline matches require source verification.';
   const sourceURL = data.liveFallback ? sources[0].url : operationalSourceURL;
-  return {matches,items,sources,checkedAt:data.generatedAt,recordCount:data.reports.length,consideredCount:items.length,coverage,sourceURL};
+  return {matches,items,sources,checkedAt:data.generatedAt,recordCount:data.reports.length,consideredCount:items.length,coverage,sourceURL,
+    partial: healthy < sources.length || !!data.liveFallback || age > 24*hour};
 }
 const defaultFetch = (...args) => fetch(...args);
 const feeds = new WeakMap();

@@ -6,7 +6,7 @@ Manual agent scans consult the public [AutoStrike calendar](https://kaptinodium.
 
 Atlas screens publicly indexed S&P Global reporting for events affecting production or deliveries. This coverage depends on the news index and can miss publisher items. S&P's subscription products provide separate country-risk scores and structured event data. [S&P Global public research](https://www.spglobal.com/market-intelligence/en/news-insights/topics/global-risk-economics) · [Global Risk Data – Intelligence Events](https://www.spglobal.com/market-intelligence/en/solutions/products/risk-data-intelligence-events)
 
-Global Incident Tracker supplies public incident reports for discovery. Atlas links each displayed report to its incident page and includes the original publisher when available. Global Incident Tracker credits its data under CC BY 4.0. [Global Incident Tracker](https://globalincidenttracker.com/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+Atlas combines [Global Incident Tracker open data](https://globalincidenttracker.com/data) from worldwide, country and incident-type queries under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Atlas selects metadata fields, merges records by public ID and adds retrieval times and coverage statuses. Each displayed report links to its incident page and original publisher when available. Upstream sources retain their own terms.
 
 The Global Disaster Alert and Coordination System (GDACS) supplies public disaster alerts and event footprints. Atlas links reported matches to the GDACS event and identifies the supplier location's precision in the basis for review. [GDACS](https://www.gdacs.org/)
 

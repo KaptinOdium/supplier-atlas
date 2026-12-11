@@ -1,7 +1,8 @@
 import {summarizeSignals} from './screen-signals.mjs';
 import {decisionNames} from './screen-policy.mjs';
 import {createReportView, riskNames, riskType, setRiskOptions} from './risk-view.mjs?v=20261211-1';
-import {matchOperationalReports} from './screen-operations.mjs?v=20261127-2';
+import {matchOperationalReports} from './screen-operations.mjs?v=20261211-2';
+import {coverageModel, createCoverageView} from './coverage-view.mjs?v=20261211-2';
 
 const signalLabels = { red: 'Active site incident', yellow: 'Needs review' };
 const projectSource = 'Project register';
@@ -24,10 +25,12 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
   const button = get('refreshScreening'), fileInput = get('privateRegister'), removeFile = get('removeRegister');
   const status = get('scanStatus'), coverage = get('scanCoverage'), sources = get('screeningSources'), results = get('screeningResults');
   const findingsFilter = get('findingsFilter'), renderReports = createReportView(document, onShowReport);
+  const renderCoverage = createCoverageView(document);
   let rows = null, sourceRuns = [], localRegister = null, localName = '', localResult = null, groups = [], completed = null;
   let generation = 0, fileGeneration = 0, busy = false, activePolicy = null;
   let latestAgent = null, pendingAgent = null, agentController = new AbortController(), manualScan = false;
   let visibleLimit = 40;
+  let lastTrackerCheck = 0;
   const disclosures = new Map();
   let displayed = [];
 
@@ -179,7 +182,7 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
   }
 
   function registerResult(name,register,suppliers,note) {
-    return {name,state:'ready',date:register.asOf,note,register,
+    return {name,kind:'register',state:'ready',date:register.asOf,note,register,
       matches:matchSuppliers(suppliers,register,dayFormat.format(new Date()),countryCode)};
   }
 
@@ -206,6 +209,7 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
     const partial = !!(result.sourcesFailed.length || failure);
     const note = failure+summary+(result.sourcesFailed.length ? ' · Unavailable sources include '+result.sourcesFailed.join(', ') : '')+'.';
     return {name:agentSource,state:'ready',date:stamp,checkedAt:result.checkedAt,note,model:result.model,partial,matches,items,
+      recordCount:result.reports.length,fresh:start && !failure,
       sources:Array.isArray(result.coverage) ? result.coverage.filter(s=>s && typeof s.name==='string') : []};
   }
 
@@ -242,6 +246,7 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
   function render() {
     sources.replaceChildren();
     if (!rows) {
+      renderCoverage(null);
       status.textContent = '';
       get('agentStatus').textContent='';coverage.textContent='';results.replaceChildren();disclosures.clear();groups=[];displayed=[];
       setRiskOptions(findingsFilter,new Map(),document);renderReports(null);onReportLocations([]);onSignals(groups,{state:'idle'});return;
@@ -285,13 +290,40 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
       status.textContent=number(rows.length)+' suppliers scanned · '+number(red)+' red · '+number(yellow)+' yellow'+
         (completed?' · '+timeFormat.format(completed)+' Prague':'');
     } else status.textContent='Scan unavailable. Try scanning again.';
-    const limited=runs.filter(run=>run.state==='ready' && (run.partial || /unavailable|fallback|partial|snapshot|only the returned sample/i.test(run.note || '')));
-    coverage.textContent=failure.length?'Partial coverage · '+failure.map(run=>run.name).join(', ')+' unavailable.':
-      owner ? 'Partial coverage · private sources use saved reviews' : limited.length ? 'Limited public feed coverage' : 'Public feed coverage';
+    const checks=coverageModel(runs,busy);
+    renderCoverage(checks);
+    const label=busy?'Checking sources…':checks.state==='ok'?'Checks complete':
+      checks.state==='failed'?'Sources unavailable':'Partial coverage';
+    coverage.textContent=label+
+      (!busy && failure.length?' · '+failure.map(run=>run.name).join(', ')+' unavailable':'')+
+      (owner?' · private sources use saved reviews':'');
     renderResults(today);
     if(rows.length && !groups.length && !busy && ready.length)results.append(node('p','No supplier signals in the sources checked.','scan-empty'));
-    const state = busy ? 'scanning' : !ready.length ? 'unavailable' : failure.length || limited.length ? 'partial' : 'complete';
+    const state = {loading:'scanning',failed:'unavailable',partial:'partial',ok:'complete'}[checks.state];
     onSignals(groups,{state});
+  }
+
+  async function readPublicSource(name, load, supplierRows, force) {
+    const payload = await load(supplierRows,{countryCode,force});
+    return {name,state:'ready',date:payload.checkedAt,note:payload.coverage,sourceURL:payload.sourceURL,matches:payload.matches,
+      items:payload.items,sources:payload.sources,partial:payload.partial,recordCount:payload.recordCount,
+      coverageDetails:payload.coverageDetails};
+  }
+
+  // Public updates must not initiate an agent job or replace evidence being read.
+  async function refreshTracker() {
+    const index = sourceRuns.findIndex(run=>run.kind==='tracker');
+    const canUpdate = () => document.visibilityState === 'visible' &&
+      !document.querySelector?.('.scan-evidence[open], .scan-sources[open], #coverageRows details[open], dialog[open]');
+    if (busy || !rows?.length || index<0 || Date.now()-lastTrackerCheck < 900000 || !canUpdate()) return;
+    const serial = generation, name = sourceRuns[index].name;
+    lastTrackerCheck = Date.now();
+    let update;
+    try { update = await readPublicSource(name,loadHazardLeads,rows,false); }
+    catch(error) { update = {name,state:'unavailable',note:error.message,coverageDetails:error.coverageDetails}; }
+    if (generation !== serial || busy || !canUpdate()) return;
+    sourceRuns[index] = {...update,kind:'tracker'};
+    render();
   }
 
   async function scan(force=false) {
@@ -299,30 +331,25 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
     const serial=++generation, owner=canReadProject(), supplierRows=rows;
     busy=true;manualScan=force || !!pendingAgent;activePolicy=null;completed=null;visibleLimit=40;localResult=null;
     const work=[];
-    work.push([agentSource,()=>agentRun(force,supplierRows)]);
+    work.push([agentSource,'agent',()=>agentRun(force,supplierRows)]);
     if(owner && rows.length) {
-      work.push([projectSource,async()=>{
+      work.push([projectSource,'register',async()=>{
         const register=await loadProject();
         if(!register) throw Error('No project register has been saved.');
         return registerResult(projectSource,register,supplierRows,'Saved project reviews. Open a source below for its latest documented check.');
       }]);
     }
-    const feeds = [[operationsSource,loadOperationalLeads]];
-    if (rows.length || force) feeds.push(['Global Incident Tracker',loadHazardLeads],['GDACS',loadGdacs]);
-    for(const [name,load] of feeds) {
-      work.push([name,async()=>{
-        const payload=await load(supplierRows,{countryCode,force});
-        return {name,state:'ready',date:payload.checkedAt,note:payload.coverage,sourceURL:payload.sourceURL,matches:payload.matches,
-          items:payload.items,sources:payload.sources};
-      }]);
-    }
-    sourceRuns=work.map(([name])=>({name,state:'loading',note:name===agentSource && force ? 'Agent scan in progress…' : ''}));controls();render();
-    await Promise.all(work.map(async([name,load],i)=>{
+    const feeds = [[operationsSource,'industry',loadOperationalLeads]];
+    if (rows.length || force) feeds.push(['Global Incident Tracker','tracker',loadHazardLeads],['GDACS','gdacs',loadGdacs]);
+    for(const [name,kind,load] of feeds) work.push([name,kind,()=>readPublicSource(name,load,supplierRows,force)]);
+    lastTrackerCheck = Date.now();
+    sourceRuns=work.map(([name,kind])=>({name,kind,state:'loading',note:name===agentSource && force ? 'Agent scan in progress…' : ''}));controls();render();
+    await Promise.all(work.map(async([name,kind,load],i)=>{
       let result;
       try { result=await load(); }
-      catch(error) { result={name,state:'unavailable',note:error.message || 'Source unavailable.'}; }
+      catch(error) { result={name,state:'unavailable',note:error.message || 'Source unavailable.',coverageDetails:error.coverageDetails}; }
       if(serial!==generation || supplierRows!==rows || owner!==canReadProject())return;
-      sourceRuns[i]=result;
+      sourceRuns[i]={...result,kind};
       if(sourceRuns.some(run=>run.state==='loading')) render();
     }));
     if(serial!==generation || supplierRows!==rows || owner!==canReadProject())return;
@@ -366,5 +393,5 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
   findingsFilter.onchange=()=>{visibleLimit=40;renderResults(dayFormat.format(new Date()));};
   removeFile.onclick=()=>{clearFile();controls();render();};
   controls();
-  return {setRows, reset, showSupplier, refreshSaved:()=>scan(false)};
+  return {setRows, reset, showSupplier, refreshTracker, refreshSaved:()=>scan(false)};
 }

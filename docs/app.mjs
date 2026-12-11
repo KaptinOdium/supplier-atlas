@@ -7,11 +7,11 @@ let auth=null,identity=null,revision=0,dirty=false,saving=false,loading=false,lo
 let detailMap=null,detailReady=false,mapAttempt=0,mapAbort=null,detailLoading=false;
 let pendingDuns = '', linkedPopupRow = null;
 let reportLocations = [], pendingReport = '', selectedReport = '';
-import {createScreeningPanel} from './screening-panel.mjs?v=20261211-1';
+import {createScreeningPanel} from './screening-panel.mjs?v=20261211-2';
 import {readPrivateRegister} from './screen-register.mjs';
-import {loadHazardLeads} from './screen-hazards.mjs?v=20261123-1';
-import {loadGdacs} from './screen-gdacs.mjs?v=20261123-1';
-import {loadOperationalLeads} from './screen-operations.mjs?v=20261127-2';
+import {loadHazardLeads} from './screen-hazards.mjs?v=20261211-2';
+import {loadGdacs} from './screen-gdacs.mjs?v=20261211-2';
+import {loadOperationalLeads} from './screen-operations.mjs?v=20261211-2';
 import {projectAssessment} from './screen-policy.mjs';
 import {matchSuppliers} from './screen-matches.mjs?v=20261118-3';
 let signalsById = new Map(), screeningState = 'idle', registerPage = 0;
@@ -37,7 +37,22 @@ function safeRows(input){if(!Array.isArray(input)||input.length>10000)throw Erro
 async function loadShared(){if(!identity||loading||saving||busy)return;if(dirty&&!confirm('Discard unsaved changes and load the latest shared list?'))return;const requestEpoch=epoch;loading=true;controls();try{const data=await auth.loadShared();if(requestEpoch!==epoch)return;if(!Number.isSafeInteger(data.revision)||data.revision<0)throw Error('The shared list revision is invalid.');rows=safeRows(data.suppliers);revision=data.revision;loaded=true;dirty=false;$('mapPopup').hidden=true;render();fit();notice('Loaded '+rows.length+' suppliers from your private shared workspace.');}catch(e){if(requestEpoch!==epoch)return;if(!await failAccess(e))notice(e.message,true);}finally{if(requestEpoch===epoch){loading=false;controls();}}}
 async function saveShared(){if(!editable()||!dirty)return;const requestEpoch=epoch;saving=true;controls();try{const data=await auth.saveShared(rows,revision);if(requestEpoch!==epoch)return;rows=safeRows(data.suppliers);revision=data.revision;dirty=false;render();notice('Saved '+rows.length+' suppliers. Your team can reload to see the changes.');}catch(e){if(requestEpoch!==epoch)return;if(!await failAccess(e))notice(e instanceof ConflictError?'Someone else saved a newer list. Export your changes if needed, then reload the shared list before saving.':e.message,true);}finally{if(requestEpoch===epoch){saving=false;controls();}}}
 async function openWorkspace(member){pendingDuns=linkedDuns();pendingReport=linkedReport();identity=member;setIdentity(member);const requestEpoch=++epoch;$('loginPassword').value='';$('authGate').hidden=true;$('workspaceMain').hidden=false;$('accountInfo').textContent=member.name+' · '+member.role;$('accountInfo').hidden=false;$('logoutButton').hidden=false;controls();void startDetailedMap(requestEpoch);await prepareMap();if(requestEpoch===epoch)await loadShared();}
-async function recheck(){if(!identity||checking)return;const requestEpoch=epoch;checking=true;try{const member=await auth.verify();if(requestEpoch!==epoch)return;if(member.role!==identity.role)screeningPanel.reset();identity=member;setIdentity(member);controls();}catch(e){if(requestEpoch===epoch&&!await failAccess(e))notice('Account access could not be checked. Reconnect before saving.',true);}finally{checking=false;}}
+async function recheck() {
+  if (!identity || checking) return;
+  const requestEpoch=epoch;
+  checking=true;
+  try {
+    const member=await auth.verify();
+    if (requestEpoch!==epoch) return;
+    if (member.role!==identity.role) screeningPanel.reset();
+    identity=member;
+    setIdentity(member);
+    controls();
+    if (loaded && !loading && !busy && !saving) void screeningPanel.refreshTracker();
+  } catch(e) {
+    if(requestEpoch===epoch && !await failAccess(e)) notice('Account access could not be checked. Reconnect before saving.',true);
+  } finally { checking=false; }
+}
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')recheck();});
 window.addEventListener('pageshow',()=>{if(identity)recheck();});

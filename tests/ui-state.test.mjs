@@ -9,6 +9,7 @@ import {createScreeningPanel} from '../docs/screening-panel.mjs';
 import {matchSuppliers} from '../docs/screen-matches.mjs';
 import {decisionNames} from '../docs/screen-policy.mjs';
 import {loadHazardLeads,hazardSourceURL} from '../docs/screen-hazards.mjs';
+import {scopeURL,snapshotURL} from '../docs/incident-batches.mjs';
 const source=await readFile(new URL('../docs/app.mjs',import.meta.url),'utf8');
 const html=await readFile(new URL('../docs/index.html',import.meta.url),'utf8');
 class Element {
@@ -132,6 +133,41 @@ const registerFor = (company,title='Reviewed factory incident',active=false) => 
 const nodeText = el => [el.textContent,...el.children.map(nodeText)].join(' ');
 const descendants = el => [el,...el.children.flatMap(descendants)];
 const settled = () => new Promise(resolve=>setTimeout(resolve,0));
+
+test('visible periodic checks pick up public evidence without an agent job, ignore late data after logout',async t=>{
+  let time=Date.now(), checks=0, agents=0, release;
+  t.mock.method(Date,'now',()=>time);
+  const f=await fixture({
+    role:'viewer',sharedRows:[supplierRow('s1','Fictional supplier')],
+    agentLoad:async()=>{agents++;return null;},
+    hazardLoad:async list=>{
+      checks++;
+      if(checks===3) await new Promise(resolve=>{release=resolve;});
+      return {checkedAt:today,coverage:'Sample feed',matches:checks===1?[]:[{
+        supplier:list[0],event:registerFor('Fictional supplier').events[0],decision:'unreviewed',basis:'Test check'
+      }]};
+    }
+  });
+  await f.login('valid-password');await settled();
+  const refresh=()=>vm.runInContext('screeningPanel.refreshTracker()',f.context);
+  await refresh();
+  assert.equal(checks,1);
+  time+=900001;
+  f.context.document.visibilityState='hidden';
+  await refresh();
+  assert.equal(checks,1);
+  f.context.document.visibilityState='visible';
+  await refresh();
+  assert.equal(checks,2);
+  assert.equal(agents,1);
+  assert.equal(f.nodes.get('countYellow').textContent,'1');
+  time+=900001;
+  const pending=refresh();
+  await f.nodes.get('logoutButton').onclick();
+  release();await pending;
+  assert.equal(nodeText(f.nodes.get('coverageRows')),'');
+  assert.equal(f.nodes.get('countYellow').textContent,'—');
+});
 const findings = f => f.nodes.get('screeningResults');
 test('only an owner can export a prior browser list, keeping the shared list and local copy intact',async()=>{
   const f=await fixture({sharedRows:[supplierRow('s1','Current shared supplier')]});
@@ -190,7 +226,8 @@ test('Atlas loads its own screening code and requests public incident feeds with
   await f.nodes.get('refreshScreening').onclick();
   for(const path of f.requestedPaths) assert.doesNotMatch(path,forbidden);
   const gdacsURL='https://www.gdacs.org/gdacsapi/api/events/geteventlist/events4app';
-  assert.deepEqual(requests.map(r=>r.url).sort(),[gdacsURL,gdacsURL,hazardSourceURL,hazardSourceURL].sort());
+  const publicUrls=[gdacsURL,hazardSourceURL,scopeURL,snapshotURL];
+  assert.deepEqual(requests.map(r=>r.url).sort(),[...publicUrls,...publicUrls].sort());
   for(const {options} of requests) {
     assert.equal(options.method??'GET','GET');assert.equal(options.body,undefined);assert.equal(options.credentials,'omit');
   }

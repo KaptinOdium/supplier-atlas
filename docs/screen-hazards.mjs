@@ -1,9 +1,8 @@
 import {countryName, entityName, words} from './screen-matches.mjs';
-
-export const hazardSourceURL = 'https://globalincidenttracker.com/api/incidents.php?format=list&days=1';
+import {publicFeed, combineReports, countryKey, hazardSourceURL} from './incident-batches.mjs?v=20261211-2';
+export {hazardSourceURL};
 const day = 86400000;
 const defaultFetch = (...args) => fetch(...args);
-const feeds = new WeakMap();
 const physicalHazards = new Set([
   'earthquake', 'flood', 'storm', 'hurricane', 'cyclone', 'tornado', 'wildfire', 'fire', 'gas-leak',
   'chemical-spill', 'industrial-accident', 'power-outage', 'landslide', 'explosion', 'mining-accident',
@@ -63,33 +62,12 @@ function scopeOf(row, now) {
   return {time, warning, link, cities: localities(row.title, warning, row.country)};
 }
 
-async function publicFeed(fetcher, now, force) {
-  if (!feeds.has(fetcher)) feeds.set(fetcher, {});
-  const cache = feeds.get(fetcher);
-  if (cache.pending) return cache.pending;
-  if (!force && cache.latest && now >= cache.latest.time && now - cache.latest.time < 300000) return cache.latest;
-  cache.pending = (async () => {
-    const response = await fetcher(hazardSourceURL, {
-      method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(15000)
-    });
-    if (!response.ok) throw Error('Global Incident Tracker is unavailable.');
-    const data = await response.json();
-    if (!Array.isArray(data?.incidents) || !Number.isSafeInteger(data.count) || data.count < data.incidents.length) {
-      throw Error('Global Incident Tracker returned an unsupported feed.');
-    }
-    cache.latest = {data, time: now};
-    return cache.latest;
-  })();
-  try { return await cache.pending; }
-  finally { cache.pending = null; }
-}
-
 export async function loadHazardLeads(suppliers, {fetcher = defaultFetch, now = Date.now(), countryCode, force = false} = {}) {
-  const {data, time} = await publicFeed(fetcher, now, force);
-  const checkedAt = new Date(time).toISOString();
+  const feed = await publicFeed(fetcher, now, force);
+  const {records,times,coverageDetails,partial,checkedAt} = combineReports(feed, suppliers, countryCode, now);
   const byCountry = new Map();
   for (const supplier of suppliers) {
-    const country = countryName(supplier.country, countryCode);
+    const country = countryKey(supplier.country,countryCode,feed.scope);
     if (!country) continue;
     const name = entityName(supplier.name);
     const city = words(String(supplier.city ?? '').split(',')[0]);
@@ -98,15 +76,13 @@ export async function loadHazardLeads(suppliers, {fetcher = defaultFetch, now = 
   }
 
   const matches = [];
-  const ids = new Set();
   let consideredCount = 0;
-  for (const row of data.incidents) {
-    if (!row || ids.has(row.id)) continue;
+  for (const [id,row] of records) {
     const scope = scopeOf(row, now);
     if (!scope) continue;
-    ids.add(row.id);
     consideredCount++;
-    const country = countryName(row.country, countryCode);
+    const country = feed.scope?.countries.has(row.country_code) ? row.country_code :
+      countryKey(row.country,countryCode,feed.scope);
     const headline = ' ' + words(row.title) + ' ';
     const original = sourceLink(row.url);
     const sources = [{name: 'Global Incident Tracker (CC BY 4.0)', url: scope.link.href}];
@@ -117,7 +93,7 @@ export async function loadHazardLeads(suppliers, {fetcher = defaultFetch, now = 
       id: 'git-' + String(row.id), country: row.country, date,
       category: transportTypes.has(row.type) ? 'logistics' : row.type === 'cyber-attack' ? 'cyber' : row.type,
       title: String(row.type_label || row.type) + (scope.warning ? ' warning' : ' report'),
-      sources, lastChecked: checkedAt.slice(0,10)
+      sources, lastChecked: times.get(id).slice(0,10)
     };
     const reason = (scope.warning ? 'Forecast for a warning area. A district can share the city name. Verify the warning boundaries and site or freight impact.' : 'Tracker report; verify facility, access or freight disruption with an operator or authority.') +
       ' Tracker severity: ' + String(row.severity_label || 'unspecified') + '. Reported event time: ' + occurred.slice(0,16).replace('T',' ') + ' UTC.';
@@ -137,14 +113,13 @@ export async function loadHazardLeads(suppliers, {fetcher = defaultFetch, now = 
       matches.push({supplier, event: {...event, title, site: location}, decision: 'unreviewed', reason, basis, kind});
     }
   }
-  const recordCount = data.incidents.length;
-  const reportedTimes = data.incidents.map(row => occurredAt(row?.occurred_at)).filter(Number.isFinite);
-  const hasRecent = reportedTimes.some(t => t >= now - day && t <= now);
-  const coverage = 'Global Incident Tracker returned ' + recordCount + ' records from its one-day list. ' +
-    consideredCount + ' distinct reports qualified for locality or company comparison. ' +
-    (data.count > recordCount || recordCount >= 800 ? 'Coverage is partial; this check covers only the returned sample. ' : 'The returned sample can omit events. ') +
-    (!hasRecent ? 'No returned records carry event times in the last 24 hours. ' : '') +
-    'Reports use a 24-hour lookback and warnings a further 24-hour outlook. ' +
-    'Coverage depends on reported places, names and available upstream sources.';
-  return {matches, checkedAt, recordCount, consideredCount, coverage, sourceURL: hazardSourceURL};
+  const {countries,categories,liveCount,liveStatus} = coverageDetails;
+  const total = list => list.filter(row=>row.status==='ok').length + ' of ' + list.length;
+  const coverage = 'Global Incident Tracker checked ' + total(countries) + ' supplier countries and ' +
+    total(categories) + ' incident categories within six hours. ' +
+    (liveStatus==='failed' ? 'The worldwide feed was unavailable. ' :
+      'The worldwide feed returned ' + liveCount + ' records' + (liveStatus==='capped' ? ' and reached its limit. ' : '. ')) +
+    records.size + ' distinct records across all feeds. ' + consideredCount + ' qualified for screening. ' +
+    'Events cover the past 24 hours. Forecasts can extend 24 hours ahead. Source reporting may omit incidents.';
+  return {matches, checkedAt, recordCount:records.size, consideredCount, coverage, coverageDetails, partial, sourceURL:hazardSourceURL};
 }

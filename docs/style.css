@@ -344,6 +344,74 @@ tbody tr:hover { background: var(--soft) }
 .scan-source p,.screening-import p { margin-block: 8px }
 .screening-import label { display: block; margin-bottom: 7px }
 
+/* The first row summarizes scheduled checks. Expand for individual results. */
+.registry.coverage { margin: 0 0 18px; font-size: 13px; font-variant-numeric: tabular-nums }
+.coverage > summary { display: grid; grid-template-columns: auto auto minmax(0,1fr) 12px; gap: 8px 14px; padding-block: 13px }
+.coverage-title, .coverage-tools, .coverage-tabs, .coverage-filters, .coverage-filters label, .coverage-foot {
+  display: flex; align-items: center; gap: 8px;
+}
+.coverage-title { font-size: 15px }
+#coverageSummary { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; justify-content: flex-end; color: var(--muted); font-weight: 450; letter-spacing: -.01em }
+#coverageSummary strong { color: var(--navy); font-weight: 650 }
+.coverage-status, #coverageState {
+  display: inline-block; font-size: 12px; font-weight: 570; line-height: 1.4; letter-spacing: 0;
+  padding: 3px 8px; border-radius: 6px; background: var(--blue-soft); color: var(--teal); white-space: nowrap;
+}
+.coverage [data-status=ok] .coverage-status, #coverageState[data-status=ok] { background: var(--green-soft); color: var(--green) }
+.coverage [data-status=failed] .coverage-status, #coverageState[data-status=failed] { background: var(--red-soft); color: var(--danger) }
+.coverage [data-gap=true]:not([data-status=failed]) .coverage-status, #coverageState[data-status=partial] {
+  background: var(--amber-soft); color: var(--orange);
+}
+.coverage-tools, .coverage-foot { padding: 14px var(--pad); justify-content: space-between; flex-wrap: wrap; gap: 12px }
+.coverage-tabs { padding: 3px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); gap: 2px }
+.coverage-tabs button { font-size: 13px; border: 0; background: transparent; padding: 6px 12px; color: var(--secondary); border-radius: 6px }
+.coverage-tabs button[aria-pressed=true], .coverage-tabs button:not(:disabled):hover { color: var(--teal); background: var(--surface); box-shadow: var(--shadow) }
+.coverage-filters { gap: 14px; flex-wrap: wrap }
+.coverage-filters label { cursor: pointer; color: var(--secondary); font-size: 12px; font-weight: 520 }
+#coverageSearch { padding: 8px 12px; font-size: 13px; width: clamp(180px,20vw,300px) }
+#coverageNote { padding: 0 var(--pad) 14px; color: var(--muted); font-size: 12px }
+.coverage .tablewrap { max-height: min(390px,52vh) }
+.coverage table { table-layout: fixed }
+.coverage th:first-child { width: 49% }
+.coverage th:nth-child(2) { width: 16% }
+.coverage th:nth-child(3) { width: 13%; text-align: right }
+.coverage td { padding-block: 11px; vertical-align: top }
+.coverage td:nth-child(3) { text-align: right }
+.coverage td small { display: block; margin-top: 3px }
+.coverage td > b { font-weight: 590 }
+.coverage td details { margin-top: 5px }
+.coverage td summary { color: var(--teal); font-size: 12px; font-weight: 550 }
+.coverage td ul { margin-block: 6px 0; padding-left: 16px; font-size: 12px; color: var(--secondary) }
+.coverage td li + li { margin-top: 5px }
+.coverage .coverage-foot { color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-block: 8px }
+@media(max-width: 980px) {
+  .coverage th:first-child { width: 40% }
+  .coverage th:nth-child(2) { width: 20% }
+  .coverage th:nth-child(3) { width: 15% }
+}
+@media(max-width: 780px) {
+  .registry.coverage { margin-bottom: 14px }
+  .coverage > summary { grid-template-columns: auto 1fr 12px; gap: 8px 10px }
+  .coverage > summary::after { grid-area: 1/3 }
+  #coverageState { justify-self: start }
+  #coverageSummary { grid-column: 1/-1; justify-content: flex-start; font-size: 12px; gap: 4px 12px }
+  .coverage-tabs,.coverage-filters { width: 100% }
+  .coverage-tabs button { flex: 1; padding: 8px 4px; font-size: 12px }
+  #coverageSearch { width: 100px; flex: 1 }
+  .coverage table,.coverage tbody,.coverage td { display: block }
+  .coverage thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .coverage tr { display: grid; grid-template-columns: 1fr auto; align-items: start; padding: 12px var(--pad); gap: 8px; border-bottom: 1px solid var(--line) }
+  .coverage tr:last-child { border-bottom: 0 }
+  .coverage td { padding: 0; border: 0 }
+  .coverage td:nth-child(2) { justify-self: end }
+  .coverage td:nth-child(3),.coverage td:nth-child(4) { font-size: 11px; color: var(--muted); text-align: left }
+  .coverage td:nth-child(3)::before { content: "Records " }
+  .coverage td:nth-child(4) { text-align: right }
+  .coverage td:nth-child(4)::before { content: "Checked " }
+  .coverage td:nth-child(4) small { font-size: 11px }
+  .coverage .coverage-foot { gap: 2px 12px }
+}
+
 /* Supplier register and management */
 .management-content { padding: var(--pad) }
 .top-actions { margin: 14px 0 }

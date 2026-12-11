@@ -122,7 +122,8 @@ export function matchGdacs(suppliers, data, {now = Date.now(), checkedAt = new D
     ' eligible episodes. ' +
     (data.failed ? data.failed + ' footprint requests failed. ' : '') +
     'Coverage is limited to the published sample and recent flood, wildfire, cyclone wind and strong shaking areas. City-centre overlaps require site verification.';
-  return {matches, checkedAt, recordCount, consideredCount, coverage, sourceURL: gdacsSourceURL};
+  return {matches, checkedAt, recordCount, consideredCount, coverage, sourceURL: gdacsSourceURL,
+    partial: !!data.failed || requested < episodes.length};
 }
 async function read(fetcher, url, deadline) {
   const timeout = AbortSignal.timeout(10000);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadHazardLeads, hazardSourceURL} from '../docs/screen-hazards.mjs';
+import {scopeURL,snapshotURL} from '../docs/incident-batches.mjs';
 
 const now = Date.parse('2026-11-18T11:00:00Z');
 const supplier = {name:'Example Parts Ltd.', city:'York', country:'United Kingdom'};
@@ -11,10 +12,11 @@ const incident = {
 };
 const run = (rows, suppliers = [supplier]) => loadHazardLeads(suppliers, {
   now, fetcher: async (url, options) => {
-    assert.equal(url, hazardSourceURL);
+    assert.ok([hazardSourceURL,scopeURL,snapshotURL].includes(url));
     assert.equal(options.credentials, 'omit');
     assert.equal(options.referrerPolicy, 'no-referrer');
     assert.equal(options.body, undefined);
+    if(url!==hazardSourceURL) return {ok:false};
     return {ok:true, json:async () => ({count:rows.length, incidents:rows})};
   }
 });
@@ -22,7 +24,8 @@ const run = (rows, suppliers = [supplier]) => loadHazardLeads(suppliers, {
 test('links published evidence and returns local review leads with no supplier identifiers in the source request', async () => {
   const result = await run([incident, incident]);
   assert.equal(result.consideredCount, 1);
-  assert.equal(result.recordCount, 2);
+  assert.equal(result.coverageDetails.liveCount, 2);
+  assert.equal(result.recordCount, 1);
   assert.deepEqual(result.matches.map(m => [m.kind,m.decision]), [['company-city','unreviewed']]);
   assert.deepEqual(result.matches[0].event.sources.map(s => s.url), [incident.permalink,incident.url]);
   assert.equal(result.checkedAt, '2026-11-18T11:00:00.000Z');
@@ -94,22 +97,23 @@ test('published transport and cyber type codes require operational evidence; a c
 });
 
 test('coalesces and caches public reads but rematches each list and preserves the original retrieval time', async () => {
-  let calls = 0;
-  const fetcher = async () => {
-    calls++;
+  const calls = [];
+  const fetcher = async url => {
+    calls.push(url);
+    if(url!==hazardSourceURL) return {ok:false};
     return {ok:true, json:async () => ({count:1, incidents:[incident]})};
   };
   const [withSupplier, empty] = await Promise.all([
     loadHazardLeads([supplier], {fetcher, now}), loadHazardLeads([], {fetcher, now})
   ]);
-  assert.equal(calls, 1);
+  assert.deepEqual(calls, [hazardSourceURL,scopeURL,snapshotURL]);
   assert.equal(withSupplier.matches.length, 1);
   assert.deepEqual(empty.matches, []);
   assert.equal((await loadHazardLeads([], {fetcher, now:now+10000})).checkedAt, empty.checkedAt);
-  assert.equal(calls, 1);
+  assert.equal(calls.length, 3);
   const forced = await loadHazardLeads([], {fetcher, now:now+20000, force:true});
-  assert.equal(calls, 2);
+  assert.equal(calls.length, 6);
   assert.notEqual(forced.checkedAt, empty.checkedAt);
   await loadHazardLeads([], {fetcher, now:now+321000});
-  assert.equal(calls, 3);
+  assert.equal(calls.length, 9);
 });

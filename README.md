@@ -10,6 +10,18 @@ Under **Manage supplier list**, owners and editors can import a CSV or TSV file,
 
 The map uses supplier coordinates or approximate city locations from the bundled GeoNames gazetteer. Members can inspect geographic precision and evidence for each flagged site. An optional online location lookup sends the selected city and country to Nominatim.
 
+## Check incident coverage
+
+Open **Coverage** to inspect **Sources**, **Countries** and **Categories**. Choose **Gaps only** to show incomplete checks. A successful request can return zero records. **Pending** means the collector has not reached that query. **At limit** means the provider may have truncated its results. **Out of date** means a country or category result is over six hours old, or the last agent result is over 24 hours old. Check **Unresolved** country names in the supplier register.
+
+The [incident collector](https://github.com/KaptinOdium/supplier-atlas/actions/workflows/incident-coverage.yml) rotates through a fixed list of 249 countries and territories and 23 incident categories. It runs on an hourly GitHub Actions schedule, prioritizes the oldest attempts, and publishes checkpoints on the `atlas-incident-data` branch. Each hourly run attempts up to 120 requests, including retries. At that rate a rotation takes roughly three runs. Start times depend on GitHub Actions. A failed refresh retains its last good results for up to 48 hours with their original check times. New checks respect provider backoff and are spaced at least 21 seconds apart. If a country and category both reach their limits, the collector also checks their intersection.
+
+The browser merges this public dataset with the worldwide one-day feed by incident ID. It checks for updated incident results about every 15 minutes while the workspace is visible and pauses while evidence is open. The browser applies the supplier list locally, using a 24-hour event window and up to 24 hours ahead for warnings. The collector has no access to the private list. **Scan all suppliers** also requests a new agent run. Labor actions come from industry reports and the agent. Saved private reviews remain separate.
+
+**Checks complete** describes retrieval for configured sources and supplier countries. It cannot guarantee that every incident was reported or that a facility was affected.
+
+Run `python -B -m unittest discover -s scripts` to test the collectors offline. The incident job uses `scripts/collect_incidents.py` and `docs/data/incident-scope.json`. Its publication branch contains public incident metadata only in `data/incidents.json`.
+
 ## GitHub Pages
 
 The application requires an active Atlas account to load supplier records. The repository contains the browser application, public geographic data and public industry report metadata.
