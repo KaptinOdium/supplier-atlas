@@ -7,7 +7,7 @@ let auth=null,identity=null,revision=0,dirty=false,saving=false,loading=false,lo
 let detailMap=null,detailReady=false,mapAttempt=0,mapAbort=null,detailLoading=false;
 let pendingDuns = '', linkedPopupRow = null;
 let reportLocations = [], pendingReport = '', selectedReport = '';
-import {createScreeningPanel} from './screening-panel.mjs?v=20261211-2';
+import {createScreeningPanel} from './screening-panel.mjs?v=20261212-1';
 import {readPrivateRegister} from './screen-register.mjs';
 import {loadHazardLeads} from './screen-hazards.mjs?v=20261211-2';
 import {loadGdacs} from './screen-gdacs.mjs?v=20261211-2';

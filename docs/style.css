@@ -377,6 +377,7 @@ tbody tr:hover { background: var(--soft) }
 .coverage th:nth-child(3) { width: 13%; text-align: right }
 .coverage td { padding-block: 11px; vertical-align: top }
 .coverage td:nth-child(3) { text-align: right }
+.coverage [data-status=backup] .coverage-status { white-space: normal; text-align: center }
 .coverage td small { display: block; margin-top: 3px }
 .coverage td > b { font-weight: 590 }
 .coverage td details { margin-top: 5px }
@@ -409,6 +410,10 @@ tbody tr:hover { background: var(--soft) }
   .coverage td:nth-child(4) { text-align: right }
   .coverage td:nth-child(4)::before { content: "Checked " }
   .coverage td:nth-child(4) small { font-size: 11px }
+  /* Keep the source description and nested details at full width on phones. */
+  .coverage [data-view=sources] td:first-child { grid-area: 1/1/2/-1 }
+  .coverage [data-view=sources] td:first-child > b { display: block; min-height: 23px; padding-right: 110px }
+  .coverage [data-view=sources] td:nth-child(2) { grid-area: 1/2 }
   .coverage .coverage-foot { gap: 2px 12px }
 }
 

@@ -22,8 +22,56 @@ test('completed checks count public feeds separately from agent and register, ev
   assert.deepEqual(model.feeds.map(row=>row.kind),['industry','tracker','gdacs']);
   assert.equal(model.sources[1].status,'saved');
   assert.equal(model.sources[3].count,901);
+  assert.match(model.sources[3].note,/Country and category checks complete/);
   assert.match(model.sources[3].note,/reached its limit/);
   assert.equal(model.countries[0].count,0);
+});
+
+test('tracker summaries count the actual gaps for supplier countries and categories separately', () => {
+  const coverageDetails = {...tracker.coverageDetails,
+    countries:[country,...['pending','failed','pending','unknown'].map(status=>({status}))],
+    categories:[fire,...['stale','capped','pending'].map(status=>({status}))]};
+  const row = checks({...tracker,coverageDetails}).sources[0];
+  assert.equal(row.status,'partial');
+  assert.match(row.note,/Supplier countries · 2 pending, 1 unavailable, 1 unresolved/);
+  assert.match(row.note,/Categories · 1 pending, 1 out of date, 1 at limit/);
+  assert.doesNotMatch(row.note,/checks complete/);
+});
+
+const sp = {id:'spglobal-public',name:'S&P Global',status:'unavailable',detail:'HTTP 429',checkedAt};
+const gdelt = {id:'gdelt-doc',name:'GDELT worldwide news',status:'unavailable',detail:'Request timed out',checkedAt};
+const sample = {id:'gdelt-snapshot',name:'GDELT scheduled sample',backupFor:'gdelt-doc',
+  status:'ok',retained:15,checkedAt:'2026-12-10T18:24:00Z'};
+const olderSP = {id:'spglobal-snapshot',name:'S&P Global scheduled sample',status:'ok',
+  retained:0,checkedAt:'2026-12-10T20:51:00Z'};
+const agentRow = (...sources) => checks({...agent,partial:true,sources}).sources[0];
+
+test('only named current archive pairs can explain a failed live search, including earlier S&P scans', () => {
+  assert.equal(agentRow(sp,olderSP).status,'backup');
+  assert.equal(agentRow(sp,{...olderSP,backupFor:'spglobal-public'}).status,'backup');
+  assert.equal(agentRow(gdelt,sample).status,'backup');
+  assert.equal(agentRow(gdelt,olderSP).status,'partial');
+  assert.equal(agentRow(sp,sample).status,'partial');
+  assert.equal(agentRow(sp,{...olderSP,backupFor:'gdelt-doc'}).status,'partial');
+  assert.equal(agentRow({...gdelt,id:'gdelt-followup'},sample).status,'partial');
+  for (const change of [{status:'unavailable'},{backupFor:undefined},{backupFor:'spglobal-public'},
+    {id:'unrelated'},{checkedAt:'bad'},{checkedAt:new Date(now+1000).toISOString()},
+    {checkedAt:new Date(now-72*3600000-1).toISOString()}]) {
+    assert.equal(agentRow(gdelt,{...sample,...change}).status,'partial');
+  }
+  assert.equal(agentRow(gdelt,{...sample,checkedAt:new Date(now-72*3600000).toISOString()}).status,'backup');
+});
+
+test('other failures, old scans and failed refreshes take precedence over a successful backup', () => {
+  const run = {...agent,sources:[sp,olderSP,gdelt,sample],partial:true};
+  assert.equal(checks(run).state,'partial');
+  assert.equal(checks(run).sources[0].status,'backup');
+  const mixed = agentRow(...run.sources,{id:'missing',name:'Another source',status:'unavailable'});
+  assert.equal(mixed.status,'partial');
+  assert.match(mixed.note,/2 of 3 unavailable checks/);
+  assert.equal(checks({...run,failureCount:3}).sources[0].status,'partial');
+  assert.equal(checks({...run,refreshFailed:true}).sources[0].status,'partial');
+  assert.equal(checks({...run,checkedAt:'2026-12-10T11:00:00Z'}).sources[0].status,'stale');
 });
 
 test('empty scans, unavailable subfeeds and gaps in scheduled queries are distinct from successful zero-record checks', () => {
@@ -51,10 +99,33 @@ class Element {
   setAttribute(name,value){this.attrs[name]=value;}
 }
 const text = node => [node.textContent,...node.children.map(text)].join(' ');
-test('country and category filters leave the original counts intact and signing out clears private text and input', () => {
+function view() {
   const elements = new Map([...html.matchAll(/id="(coverage[^"]+)"/g)].map(([,id])=>[id,new Element()]));
   const get = name => elements.get('coverage'+name);
   const show = createCoverageView({getElementById:id=>elements.get(id),createElement:()=>new Element()});
+  return {get,show};
+}
+
+test('gaps include backup detail with the original archive times, zero-count sample and live errors', () => {
+  const {get,show} = view();
+  show(checks(tracker,{...agent,sources:[sp,gdelt,sample,olderSP],partial:true}));
+  get('Gaps').checked=true;get('Gaps').onchange();
+  assert.equal(get('Rows').children.length,1);
+  const row=get('Rows').children[0];
+  assert.equal(row.attrs['data-gap'],'true');
+  assert.match(text(row),/Backup active/);
+  assert.match(text(row),/GDELT scheduled sample · Scheduled backup · 10 Dec, 19:24 · 15 eligible reports/);
+  assert.match(text(row),/S&P Global scheduled sample · Scheduled backup · 10 Dec, 21:51 · 0 eligible reports/);
+  assert.match(text(row),/S&P Global · Unavailable · .*HTTP 429/);
+  assert.match(text(row),/GDELT worldwide news · Unavailable · .*Request timed out/);
+  assert.equal(get('State').textContent,'Gaps found');
+  show(checks(tracker,{...agent,sources:[{...sp,status:'ok'},{...gdelt,status:'ok'}]}));
+  assert.equal(get('Rows').children.length,0);
+  assert.equal(get('State').textContent,'Checks complete');
+});
+
+test('country and category filters leave the original counts intact and signing out clears private text and input', () => {
+  const {get,show} = view();
   const unresolved = {name:'Unknown private country',status:'unknown',checkedAt:null,count:0};
   show(checks({...tracker,coverageDetails:{...tracker.coverageDetails,countries:[country,unresolved]}}));
   assert.match(text(get('Summary')),/1\/2\s+countries/);

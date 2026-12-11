@@ -492,6 +492,22 @@ test('one deliberate click runs the agent, merges current reports and restores t
   assert.match(openEvidence(back),/Atlas Precision factory fire/);
 });
 
+test('a failed manual scan keeps the previous sample without presenting that backup as newly active',async()=>{
+  const checkedAt=new Date(Date.now()-60000).toISOString();
+  const f=await fixture({role:'viewer',sharedRows:[supplierRow('s1','Atlas Precision')],agentLoad:async({start})=>{
+    if (start) throw Error('Could not run agent.');
+    return {checkedAt,sourcesChecked:1,sourcesFailed:['GDELT worldwide news (HTTP 429)'],model:'test',reports:[],
+      coverage:[{id:'gdelt-doc',name:'GDELT worldwide news',status:'unavailable',detail:'HTTP 429',checkedAt},
+        {id:'gdelt-snapshot',name:'Scheduled index',backupFor:'gdelt-doc',status:'ok',retained:0,checkedAt}]};
+  }});
+  await f.login('valid-password');await settled();
+  const getRows=()=>nodeText(f.nodes.get('coverageRows'));
+  assert.match(getRows(),/Agent scan · Saved.*1 of 1 unavailable check.*Backup active/);
+  await f.nodes.get('refreshScreening').onclick();
+  assert.match(getRows(),/Agent scan failed.*last successful scan.*Partial/);
+  assert.doesNotMatch(getRows(),/Backup active/);
+});
+
 test('an empty agent result, an unsuccessful attempt, and signout have distinct visible states',async()=>{
   const f=await fixture({role:'viewer',sharedRows:[supplierRow('s1','Atlas Precision')],agentLoad:async({start})=>{
     if (!start) return {checkedAt:new Date().toISOString(),sourcesChecked:3,sourcesFailed:[],model:'test-model',reports:[]};

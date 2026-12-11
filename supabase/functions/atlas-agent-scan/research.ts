@@ -1,3 +1,5 @@
+import {createGdeltGate, FeedHttpError} from './gdelt.ts';
+
 // All outbound requests are to fixed services. Article URLs are evidence for readers, never fetch targets.
 const endpoints = {
   strikes: 'https://kaptinodium.github.io/automobilewatch/latest-calendar.json',
@@ -30,7 +32,7 @@ type Report = {
   hazardType?: string; severity?: string; magnitude?: number; lat?: number; lon?: number;
   eventStart?: string; eventEnd?: string; eventStatus?: string; confirmation?: string; searchTerm?: string;
 };
-type Coverage = {id: string; name: string; url: string; checkedAt: string; status: 'ok' | 'unavailable'; retained: number; detail?: string};
+type Coverage = {id: string; name: string; url: string; checkedAt: string; status: 'ok' | 'unavailable'; retained: number; detail?: string; backupFor?: string};
 type Fields = Record<string, unknown>;
 const fields = (v: unknown): Fields => v && typeof v === 'object' && !Array.isArray(v) ? v as Fields : {};
 const str = (v: unknown, max = 350) => typeof v === 'string' ? v.slice(0,max*4).replace(/\s+/g, ' ').trim().slice(0, max) : '';
@@ -190,15 +192,24 @@ function spGlobalNews(data: unknown, now: number) {
   return rows(fields(data).articles, 90).flatMap(article =>
     spGlobalArticle(str(article.title), article.url, utc(article.seendate), 'first-seen', now) ?? []);
 }
-function spGlobalSnapshot(data: unknown, now: number) {
+function scheduledNews(data: unknown, now: number, publisherOnly: boolean) {
   const feed = fields(data);
-  const source = rows(feed.coverage, 100).find(row => row.id === 'spglobal-public');
+  const sourceId = publisherOnly ? 'spglobal-public' : 'gdelt';
+  const source = rows(feed.coverage, 100).find(row => row.id === sourceId);
   const checkedAt = utc(source?.checkedAt);
   if (feed.version !== 1 || source?.status !== 'ok' || !recent(checkedAt, now) || !recent(utc(feed.generatedAt), now)) {
-    throw Error('S&P coverage unavailable or stale');
+    throw Error('Archive unavailable or stale');
   }
-  const reports = rows(feed.reports, 2000).filter(row => row.sourceId === 'spglobal-public').flatMap(row =>
-    spGlobalArticle(str(row.title), row.url, utc(row.publishedAt), 'published', now) ?? []);
+  const reports = rows(feed.reports, 2000).filter(row => row.sourceId === sourceId).flatMap((row):Report[]=>{
+    const title = str(row.title), date = utc(row.publishedAt);
+    if (!title || !recent(date, now)) return [];
+    if (publisherOnly) {
+      const article = spGlobalArticle(title, row.url, date, 'published', now);
+      return article ? [article] : [];
+    }
+    const category = classify(title), e = evidence('',row.url,date,'published');
+    return category && e ? [report('gdelt',title,category,e,'Published headline from the scheduled GDELT world news sample.')] : [];
+  });
   return {reports, checkedAt};
 }
 function newsURL(query: string) {
@@ -238,7 +249,10 @@ async function readBody(url: string, deadline: number, init: RequestInit = {}, t
   const timeout = Math.min(deadline - Date.now(), 11000);
   if (timeout < 1) throw Error('Time budget exceeded');
   const res = await fetch(url,{...init,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(timeout)});
-  if (!res.ok || !res.body) { await res.body?.cancel(); throw Error('HTTP '+res.status); }
+  if (!res.ok || !res.body) {
+    await res.body?.cancel().catch(()=>{});
+    throw new FeedHttpError(res.status,res.headers.get('Retry-After'));
+  }
   const reader = res.body.getReader(), decoder = new TextDecoder();
   let bytes = 0, content = '';
   try {
@@ -390,27 +404,45 @@ function rssSource(engine:'bing'|'google',query:string,follow=false): Source {
   return [engine+'-'+(follow?'followup':'news'),label+(follow?' event follow-up':' worldwide search'),rssURL(engine,query),
     (body,now)=>rssReports(body,now,engine)];
 }
-export async function runResearch() {
+const sharedGdelt = createGdeltGate();
+export async function runResearch(gdelt=sharedGdelt) {
   const start = Date.now(), deadline = start+65000, coverage: Coverage[] = [];
   const sources: Source[] = [
+    ['spglobal-public','S&P Global · public headlines via GDELT',newsURL(spGlobalQuery),spGlobalNews],
     ['autostrike','Daily AutoStrike',endpoints.strikes,strikeReports],
     ['gdacs','GDACS',endpoints.gdacs,gdacsReports],
     ['ransomlook','RansomLook',endpoints.cyber,(data,now)=>claimReports(data,now,false)],
     ['ransomposts','RansomPosts (Ransomware.live data)',endpoints.ransomPosts,(data,now)=>claimReports(data,now,true)],
     rssSource('bing',newsTopics),
     ['incident-tracker','Global Incident Tracker',endpoints.tracker,trackerReports],
-    ['spglobal-public','S&P Global · public headlines via GDELT',newsURL(spGlobalQuery),spGlobalNews],
   ];
+  // Share the public download for this scan, but validate each source's own
+  // status and time. A sampled archive cannot replace a targeted follow-up.
+  let archive: Promise<unknown> | undefined;
+  const backups: Record<string,string> = {'spglobal-snapshot':'spglobal-public','gdelt-snapshot':'gdelt-doc'};
+  async function load(id:string, url:string) {
+    if (url===endpoints.operationalSnapshot) return archive ??= readBody(url,deadline-24000);
+    if (url.startsWith(endpoints.news+'?')) {
+      // Leave time for an archive read, ranking and follow-up. Never repeat
+      // a model call, a scan or a POST as part of a public source retry.
+      const until = id==='gdelt-followup' ? deadline-12000 : start+30000;
+      return gdelt(()=>readBody(url,Math.min(until, Date.now()+6500)),until);
+    }
+    return readBody(url,deadline,{},/^(?:bing|google)-/.test(id));
+  }
   async function check([id,name,url,parse]:Source) {
+    const backup = backups[id] ? {backupFor:backups[id]} : {};
     try {
-      const parsed = parse(await readBody(url,deadline,{},/^(?:bing|google)-/.test(id)), Date.now());
+      const parsed = parse(await load(id,url), Date.now());
       const list = Array.isArray(parsed) ? parsed : parsed.reports;
       const checkedAt = Array.isArray(parsed) ? new Date().toISOString() : parsed.checkedAt;
-      coverage.push({id,name,url,status:'ok',checkedAt,retained:list.length});
+      coverage.push({id,name,url,status:'ok',checkedAt,retained:list.length,...backup});
       return list;
     } catch (e) {
-      const detail = e instanceof Error && /^(?:HTTP \d+|Unexpected [\w ]+|Invalid JSON feed|Calendar is stale|S&P coverage unavailable or stale|Feed exceeds size limit|Time budget exceeded)$/.test(e.message) ? e.message : 'Source request failed';
-      coverage.push({id,name,url,status:'unavailable',checkedAt:new Date().toISOString(),retained:0,detail});
+      const detail = e instanceof Error && ['TimeoutError','AbortError'].includes(e.name) ? 'Request timed out' :
+        e instanceof TypeError ? 'Network request failed' :
+        e instanceof Error && /^(?:HTTP \d+|Unexpected [\w ]+|Invalid JSON feed|Calendar is stale|Archive unavailable or stale|GDELT cooldown|GDELT busy|Feed exceeds size limit|Time budget exceeded)$/.test(e.message) ? e.message : 'Source request failed';
+      coverage.push({id,name,url,status:'unavailable',checkedAt:new Date().toISOString(),retained:0,detail,...backup});
       return [];
     }
   }
@@ -420,9 +452,14 @@ export async function runResearch() {
     fallbacks.push(rssSource('google',newsTopics), ['gdelt-doc','GDELT worldwide news',newsURL(newsTopics),newsReports]);
   }
   if (coverage.some(c=>c.id==='spglobal-public' && c.status==='unavailable')) {
-    fallbacks.push(['spglobal-snapshot','S&P Global · last scheduled index check',endpoints.operationalSnapshot,spGlobalSnapshot]);
+    fallbacks.push(['spglobal-snapshot','S&P Global · scheduled sample',endpoints.operationalSnapshot,
+      (data,now)=>scheduledNews(data,now,true)]);
   }
   pools.push(...await parallel(fallbacks,3,check));
+  if (coverage.some(c=>c.id==='gdelt-doc' && c.status==='unavailable')) {
+    pools.push(await check(['gdelt-snapshot','GDELT worldwide news · scheduled sample',endpoints.operationalSnapshot,
+      (data,now)=>scheduledNews(data,now,false)]));
+  }
   if (coverage.every(c=>c.status==='unavailable')) throw Error('All public discovery sources are unavailable.');
   const decide=planner(deadline);
   const initial=shortlist(pools);

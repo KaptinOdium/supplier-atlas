@@ -2,7 +2,7 @@ import {summarizeSignals} from './screen-signals.mjs';
 import {decisionNames} from './screen-policy.mjs';
 import {createReportView, riskNames, riskType, setRiskOptions} from './risk-view.mjs?v=20261211-1';
 import {matchOperationalReports} from './screen-operations.mjs?v=20261211-2';
-import {coverageModel, createCoverageView} from './coverage-view.mjs?v=20261211-2';
+import {coverageModel, createCoverageView} from './coverage-view.mjs?v=20261212-1';
 
 const signalLabels = { red: 'Active site incident', yellow: 'Needs review' };
 const projectSource = 'Project register';
@@ -209,7 +209,8 @@ export function createScreeningPanel({document, loadProject, readPrivateRegister
     const partial = !!(result.sourcesFailed.length || failure);
     const note = failure+summary+(result.sourcesFailed.length ? ' · Unavailable sources include '+result.sourcesFailed.join(', ') : '')+'.';
     return {name:agentSource,state:'ready',date:stamp,checkedAt:result.checkedAt,note,model:result.model,partial,matches,items,
-      recordCount:result.reports.length,fresh:start && !failure,
+      recordCount:result.reports.length,fresh:start && !failure,summary,
+      refreshFailed:!!failure,failureCount:result.sourcesFailed.length,
       sources:Array.isArray(result.coverage) ? result.coverage.filter(s=>s && typeof s.name==='string') : []};
   }
 

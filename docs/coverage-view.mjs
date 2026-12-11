@@ -5,7 +5,7 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 const labels = {
   ok: 'Checked', saved: 'Saved review', pending: 'Pending', loading: 'Checking…',
   unknown: 'Unresolved', failed: 'Unavailable', stale: 'Out of date',
-  partial: 'Partial', capped: 'At limit', empty: 'No scan'
+  partial: 'Partial', backup: 'Backup active', capped: 'At limit', empty: 'No scan'
 };
 const columns = {sources: 'Source', countries: 'Country', categories: 'Category'};
 const gap = row => !['ok','saved','loading'].includes(row.status);
@@ -15,6 +15,43 @@ const stamp = value => {
   if (!value || !Number.isFinite(Date.parse(value))) return '—';
   return /^\d{4}-\d\d-\d\d$/.test(value) ? value : clock.format(new Date(value));
 };
+
+// A scheduled sample can supplement a failed live search. It cannot certify
+// a live check, and it may already have expired when a saved scan is opened.
+const newsBackups = new Map([
+  ['spglobal-public','spglobal-snapshot'],
+  ['gdelt-doc','gdelt-snapshot']
+]);
+function agentCoverage(run, row, now) {
+  const failed = row.sources.filter(source => source.status !== 'ok');
+  const backups = new Set();
+  for (const live of failed) {
+    const backupId = newsBackups.get(live.id);
+    if (!backupId || live.status !== 'unavailable') continue;
+    const archive = row.sources.find(source => source.id === backupId);
+    if (!archive || archive.status !== 'ok') continue;
+    // Older S&P results predate the explicit pairing field.
+    if (archive.backupFor !== live.id && !(live.id === 'spglobal-public' && archive.backupFor === undefined)) continue;
+    const age = now - Date.parse(archive.checkedAt);
+    if (age >= 0 && age <= 72 * 3600000) backups.add(archive);
+  }
+  if (!backups.size) return;
+  const count = Math.max(run.failureCount || 0, failed.length);
+  const complete = backups.size === count;
+  const note = (run.summary || row.note || '') + '. Scheduled samples cover ' + backups.size + ' of ' +
+    count + ' unavailable ' + (count === 1 ? 'check' : 'checks') + '. Recent headlines may be missing.';
+  return {...row, status:complete ? 'backup' : 'partial', note,
+    sources:row.sources.map(source => backups.has(source) ? {...source, backup:true} : source)};
+}
+
+function gapCounts(label, entries) {
+  const parts = [];
+  for (const status of ['pending','failed','stale','capped','unknown']) {
+    const count = entries.filter(entry => entry.status === status).length;
+    if (count) parts.push(number(count) + ' ' + labels[status].toLowerCase());
+  }
+  return parts.length ? label + ' · ' + parts.join(', ') + '. ' : '';
+}
 
 function sourceRow(run, now) {
   const {kind, name, note, state, coverageDetails} = run;
@@ -27,17 +64,22 @@ function sourceRow(run, now) {
     if (now - Date.parse(run.checkedAt) > 86400000) {
       return {...row, status: 'stale', note: 'Over 24 hours old. Scan all suppliers to refresh. ' + note};
     }
+    if (run.refreshFailed) return {...row, status:'partial'};
+    const backup = agentCoverage(run, row, now);
+    if (backup) return backup;
   }
   // Older providers express limitations only in their coverage notes.
   const limited = run.partial ?? /unavailable|fallback|partial|snapshot|only the returned sample|footprint requests failed/i.test(note || '');
   const missing = kind === 'tracker' && (!coverageDetails || !coverageDetails.categories?.length ||
     coverageDetails.liveStatus === 'failed' || coverageDetails.countries.some(gap) || coverageDetails.categories.some(gap));
   if (kind === 'tracker' && coverageDetails) {
-    const {liveStatus, liveCount, uniqueCount} = coverageDetails;
+    const {liveStatus, liveCount, uniqueCount, countries, categories} = coverageDetails;
     row.count = uniqueCount;
-    row.note = (liveStatus === 'failed' ? 'Worldwide sample unavailable.' :
-      'Worldwide sample of ' + number(liveCount) + (liveStatus === 'capped' ? ' records reached its limit.' : ' records.')) +
-      ' See Countries and Categories for the extra checks. The record count excludes duplicates.';
+    const gaps = gapCounts('Supplier countries', countries) + gapCounts('Categories', categories);
+    const worldwide = liveStatus === 'failed' ? 'Worldwide sample unavailable.' :
+      'Worldwide sample of ' + number(liveCount) + (liveStatus === 'capped' ? ' records reached its limit.' : ' records.');
+    row.note = (gaps || (!missing ? 'Country and category checks complete. ' : 'Detailed checks unavailable. ')) +
+      worldwide + ' Counts exclude duplicates.';
   }
   const sourceFailed = row.sources.some(s => s.status && s.status !== 'ok');
   return {...row, status: limited || missing || sourceFailed ? 'partial' : 'ok'};
@@ -89,7 +131,10 @@ export function createCoverageView(document) {
       disclosure.append(node('summary','Source details (' + item.sources.length + ')' +
         (failures ? ' · ' + failures + ' unavailable' : '')));
       for (const source of [...item.sources].sort((a,b) => Number(a.status === 'ok')-Number(b.status === 'ok'))) {
-        list.append(node('li',[source.name,source.status === 'ok' ? 'Checked' : 'Unavailable',stamp(source.checkedAt)].join(' · ')));
+        const status = source.backup ? 'Scheduled backup' : source.status === 'ok' ? 'Checked' : 'Unavailable';
+        const detail = source.status !== 'ok' ? source.detail : source.backup ?
+          number(source.retained) + (source.retained === 1 ? ' eligible report' : ' eligible reports') : '';
+        list.append(node('li',[source.name,status,stamp(source.checkedAt),detail].filter(Boolean).join(' · ')));
       }
       disclosure.append(list);
       name.append(disclosure);
@@ -104,6 +149,7 @@ export function createCoverageView(document) {
   }
   function displayRows() {
     if (!model) return;
+    body.setAttribute('data-view',active);
     const list = model[active], query = search.value.trim().toLowerCase();
     const filtered = list.filter(item => (!onlyGaps.checked || gap(item)) &&
       [item.name,item.code,...(item.sources || []).map(s => s.name)].some(v => String(v || '').toLowerCase().includes(query)));

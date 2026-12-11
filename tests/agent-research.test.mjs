@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runResearch} from '../supabase/functions/atlas-agent-scan/research.ts';
+import {runResearch as research} from '../supabase/functions/atlas-agent-scan/research.ts';
+import {createGdeltGate} from '../supabase/functions/atlas-agent-scan/gdelt.ts';
+
+// Exercise the real spacing logic without sleeping in the test suite.
+function runResearch() {
+  let time = Date.now();
+  return research(createGdeltGate(()=>time, async ms=>{ time+=ms; }));
+}
 
 const unavailable = () => new Response(null,{status:503});
 const rss = (items='') => new Response('<rss version="2.0"><channel>'+items+'</channel></rss>');
@@ -131,6 +138,9 @@ test('the dedicated S&P index search retains recent direct operational headlines
   const urls = [];
   runtime(t,async u=>{
     urls.push(u);
+    if (u.hostname==='api.gdeltproject.org' && !u.searchParams.get('query')?.includes('domain:spglobal.com')) {
+      return Response.json({articles:[]});
+    }
     if (u.hostname==='api.gdeltproject.org' && u.searchParams.get('query')?.includes('domain:spglobal.com')) {
       return Response.json({articles:[
         {title,url:direct,seendate:date},
@@ -162,6 +172,9 @@ test('S&P fallback uses the actual recent successful publisher-specific check in
     if (u.hostname==='raw.githubusercontent.com') return Response.json({
       version:1,generatedAt:date,coverage,reports:[report,{...report,sourceId:'gdelt',url:url+'-other'}]
     });
+    if (u.hostname==='api.gdeltproject.org' && !u.searchParams.get('query')?.includes('domain:spglobal.com')) {
+      return Response.json({articles:[]});
+    }
     if (u.hostname==='www.bing.com') return rss();
     return unavailable();
   },()=>[1,0]);
@@ -180,4 +193,91 @@ test('S&P fallback uses the actual recent successful publisher-specific check in
   assert.equal(result.coverage.find(s=>s.id==='spglobal-public').status,'unavailable');
   assert.equal(result.coverage.find(s=>s.id==='spglobal-snapshot').checkedAt,date);
   assert.deepEqual(result.reports.map(r=>[r.url,r.sourceId,r.publishedAt]),[[url,'spglobal-public',date]]);
+});
+
+test('one long 429 pauses all DOC searches, shares a dated archive and never retries a model call',async t=>{
+  const date = new Date(Date.now()-7200000).toISOString();
+  const old = new Date(Date.now()-4*86400000).toISOString();
+  const good = {sourceId:'gdelt',title:'Factory fire halts production',url:'https://example.com/closure',publishedAt:date};
+  let doc=0, archives=0, ai=0;
+  runtime(t,async u=>{
+    if (u.hostname==='api.gdeltproject.org') {
+      doc++;
+      return new Response(null,{status:429,headers:{'Retry-After':'3600'}});
+    }
+    if (u.hostname==='raw.githubusercontent.com') {
+      archives++;
+      return Response.json({version:1,generatedAt:date,coverage:['gdelt','spglobal-public'].map(id=>({
+        id,status:'ok',checkedAt:date
+      })),reports:[good,{...good,title:'Old factory fire',publishedAt:old,url:good.url+'-old'},
+        {...good,title:'Plant shutdown',url:'javascript:alert(1)'},{...good,sourceId:'other',url:good.url+'-other'}]});
+    }
+    if (['www.bing.com','news.google.com'].includes(u.hostname)) return rss();
+    if (u.hostname==='api.openai.com') {
+      ai++;
+      return Response.json({choices:[{message:{tool_calls:[{function:{
+        name:'prioritize_public_search',arguments:'{"ranked":[0],"followUp":0}'
+      }}]}}]});
+    }
+    return unavailable();
+  },null,'test-only');
+  const result=await runResearch();
+  const byId=Object.fromEntries(result.coverage.map(c=>[c.id,c]));
+  assert.deepEqual([doc,archives,ai],[1,1,1]);
+  assert.equal(byId['spglobal-public'].detail,'HTTP 429');
+  assert.equal(byId['gdelt-doc'].detail,'GDELT cooldown');
+  assert.equal(byId['spglobal-snapshot'].retained,0);
+  assert.equal(byId['spglobal-snapshot'].backupFor,'spglobal-public');
+  assert.equal(byId['gdelt-snapshot'].backupFor,'gdelt-doc');
+  assert.equal(byId['gdelt-snapshot'].checkedAt,date);
+  assert.equal(byId['gdelt-snapshot'].retained,1);
+  assert.deepEqual(result.reports.map(r=>[r.url,r.publishedAt,r.dateBasis]),[[good.url,date,'published']]);
+});
+
+test('world news rejects stale or incomplete archives and keeps timeout diagnostics safe',async t=>{
+  const date=new Date(Date.now()-3600000).toISOString(), old=new Date(Date.now()-80*3600000).toISOString();
+  const valid={id:'gdelt',status:'ok',checkedAt:date};
+  let source, generatedAt, calls;
+  runtime(t,async u=>{
+    if (u.hostname==='api.gdeltproject.org') {
+      if (u.searchParams.get('query').includes('domain:spglobal.com')) return Response.json({articles:[]});
+      calls++;
+      throw new DOMException('secret diagnostic','TimeoutError');
+    }
+    if (u.hostname==='raw.githubusercontent.com') return Response.json({
+      version:1,generatedAt,coverage:[source],reports:[{sourceId:'gdelt',title:'Industrial fire shuts factory',url:'https://example.com',publishedAt:date}]
+    });
+    if (['www.bing.com','news.google.com'].includes(u.hostname)) return rss();
+    return unavailable();
+  },()=>[1,0]);
+  for ([source,generatedAt] of [[valid,old],[{...valid,checkedAt:old},date],[{...valid,status:'failed'},date],
+    [{...valid,id:'spglobal-public'},date]]) {
+    calls=0;
+    const result=await runResearch();
+    assert.equal(calls,2);
+    assert.equal(result.coverage.find(s=>s.id==='gdelt-doc').detail,'Request timed out');
+    assert.equal(result.coverage.find(s=>s.id==='gdelt-snapshot').status,'unavailable');
+    assert.deepEqual(result.reports,[]);
+    assert(!JSON.stringify(result).includes('secret diagnostic'));
+  }
+});
+
+test('recovered searches each have one live coverage row and skip the archive',async t=>{
+  let calls=0,archives=0;
+  runtime(t,async u=>{
+    if (u.hostname==='api.gdeltproject.org') {
+      calls++;
+      if (calls===1) return new Response(null,{status:429, headers:{'Retry-After':'7'}});
+      if (calls===3) throw new TypeError('connection failed');
+      return Response.json({articles:[]});
+    }
+    if (u.hostname==='raw.githubusercontent.com') archives++;
+    if (['www.bing.com','news.google.com'].includes(u.hostname)) return rss();
+    return unavailable();
+  },()=>[1,0]);
+  const result=await runResearch();
+  assert.deepEqual([calls,archives],[4,0]);
+  for (const id of ['spglobal-public','gdelt-doc']) {
+    assert.deepEqual(result.coverage.filter(c=>c.id===id).map(c=>c.status),['ok']);
+  }
 });
