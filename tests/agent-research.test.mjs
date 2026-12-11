@@ -56,6 +56,30 @@ test('the model selects a public lead; news retries retain dated publisher evide
   assert(!JSON.stringify(r).includes('do-not-fetch'));
 });
 
+test('the agent considers all 2,000 tracker rows and keeps the larger byte budget exclusive to the tracker',async t=>{
+  const occurred_at = new Date(Date.now()-3600000).toISOString();
+  const permalink = 'https://globalincidenttracker.com/incident/2000';
+  const incidents = Array(1999).fill({title:'Routine update',occurred_at,description:'x'.repeat(2000)});
+  incidents.push({title:'Factory fire halts production',type:'fire',country:'Germany',occurred_at,permalink});
+  const payload = JSON.stringify({count:incidents.length,incidents});
+  assert.ok(payload.length > 4_000_000 && payload.length < 8_000_000);
+  const trackerRequests = [];
+  runtime(t,async u=>{
+    if (u.hostname==='globalincidenttracker.com') {
+      trackerRequests.push(u.href);
+      return new Response(payload);
+    }
+    if (u.hostname==='www.gdacs.org') return new Response(payload);
+    if (['www.bing.com','news.google.com'].includes(u.hostname)) return rss();
+    return unavailable();
+  },()=>[1,0]);
+  const result = await runResearch();
+  assert.deepEqual(trackerRequests,['https://globalincidenttracker.com/api/incidents.php?format=list&days=1&limit=2000']);
+  assert.equal(result.coverage.find(s=>s.id==='incident-tracker').retained,1);
+  assert.equal(result.coverage.find(s=>s.id==='gdacs').detail,'Feed exceeds size limit');
+  assert.deepEqual(result.reports.map(r=>[r.url,r.category]),[[permalink,'production']]);
+});
+
 test('a healthy empty feed still triggers a model-selected topic and a fresh search',async t=>{
   const searches=[],prompts=[];
   runtime(t,async u=>{

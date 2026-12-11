@@ -2,11 +2,12 @@ import {countryName} from './screen-matches.mjs';
 
 // Fixed URLs for every member, before looking at any supplier. Only public
 // response data is cached here, never a matched report or a user's geography.
-export const hazardSourceURL = 'https://globalincidenttracker.com/api/incidents.php?format=list&days=1';
+// The provider defaults to 800. The requested page size never limits the merged set.
+const pageSize = 2000;
+export const hazardSourceURL = 'https://globalincidenttracker.com/api/incidents.php?format=list&days=1&limit=' + pageSize;
 export const snapshotURL = 'https://raw.githubusercontent.com/KaptinOdium/supplier-atlas/atlas-incident-data/data/incidents.json';
 export const scopeURL = './data/incident-scope.json';
 const hour = 3600000;
-const cap = 800;
 const feeds = new WeakMap();
 const queryKey = (country, type) => country + '/' + type;
 const timestamp = (value, now) => typeof value === 'string' && Number.isFinite(Date.parse(value))
@@ -73,7 +74,7 @@ function checkSnapshot(data, now) {
     if (!valid || !['ok','capped','failed','pending'].includes(status) ||
         (['ok','capped'].includes(status) && (!checkedAt || !attemptedAt))) {
       status = 'failed'; error = 'Incomplete response';
-    } else if (status === 'ok' && (count >= cap || q.ids.length < count)) {
+    } else if (status === 'ok' && (count >= pageSize || q.ids.length < count)) {
       status = 'capped';
     }
     queries.set(key,{status,checkedAt,attemptedAt,count:count ?? 0,error});
@@ -100,7 +101,7 @@ async function retrieve(fetcher, now, previous) {
   const ok = Number.isSafeInteger(payload?.count) && Array.isArray(payload.incidents)
     && payload.count >= payload.incidents.length;
   const live = ok ? payload.incidents : [];
-  const liveStatus = !ok ? 'failed' : payload.count > live.length || live.length >= cap ? 'capped' : 'ok';
+  const liveStatus = !ok ? 'failed' : payload.count > live.length || live.length >= pageSize ? 'capped' : 'ok';
   const failure = global.status === 'fulfilled' && !ok ? 'Global Incident Tracker returned an unsupported feed.' :
     'Global Incident Tracker is unavailable.';
   return {scope,snapshot:latest,offline:!snapshot || !validScope,live,liveStatus,failure,time:now};
@@ -161,15 +162,17 @@ export function combineReports(feed, suppliers, countryCode, now) {
     if (now - Date.parse(checkedAt) > 48 * hour) continue;
     records.set(id,snapshot.records.get(id)); times.set(id,checkedAt);
   }
-  const checkedAt = new Date(feed.time).toISOString();
+  const checkedAt = new Date(feed.time).toISOString(), liveIds = new Set();
   for (const item of live) {
     if (!item || item.id == null || typeof item.title !== 'string') continue;
     const id = String(item.id);
+    liveIds.add(id);
     records.set(id,item);
     times.set(id,checkedAt);
   }
   const coverageDetails = {countries:[...countries.values()],categories,
-    generatedAt:snapshot?.generatedAt || null,uniqueCount:records.size,liveCount:live.length,liveStatus};
+    generatedAt:snapshot?.generatedAt || null,uniqueCount:records.size,liveCount:live.length,
+    liveUniqueCount:liveIds.size,liveStatus};
   const checks = [...coverageDetails.countries,...categories];
   const partial = feed.offline || !scope || liveStatus==='failed' || checks.some(q=>q.status!=='ok');
   if (liveStatus==='failed' && !records.size && !checks.some(q=>q.status==='ok'||q.status==='capped')) {

@@ -8,7 +8,7 @@ const country = {name:'Germany',code:'DE',status:'ok',count:0,checkedAt};
 const fire = {name:'Fire',code:'fire',status:'ok',count:11,checkedAt};
 const tracker = {
   kind:'tracker', name:'Global Incident Tracker', state:'ready', partial:false, checkedAt,
-  coverageDetails:{liveStatus:'capped',liveCount:800,uniqueCount:901,generatedAt:checkedAt,countries:[country],categories:[fire]}
+  coverageDetails:{liveStatus:'capped',liveCount:2000,liveUniqueCount:1999,uniqueCount:2351,generatedAt:checkedAt,countries:[country],categories:[fire]}
 };
 const agent = {kind:'agent',name:'Agent scan',state:'ready',checkedAt,partial:false,note:'Saved agent reports'};
 const register = {kind:'register',name:'Project register',state:'ready',date:'2026-12-10',note:'Private review'};
@@ -21,9 +21,9 @@ test('completed checks count public feeds separately from agent and register, ev
   assert.equal(model.state,'ok');
   assert.deepEqual(model.feeds.map(row=>row.kind),['industry','tracker','gdacs']);
   assert.equal(model.sources[1].status,'saved');
-  assert.equal(model.sources[3].count,901);
+  assert.equal(model.sources[3].count,2351);
   assert.match(model.sources[3].note,/Country and category checks complete/);
-  assert.match(model.sources[3].note,/reached its limit/);
+  assert.match(model.sources[3].note,/Worldwide sample · 1,999 records. Targeted checks added 352 more/);
   assert.equal(model.countries[0].count,0);
 });
 

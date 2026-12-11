@@ -3,7 +3,7 @@ import {createGdeltGate, FeedHttpError} from './gdelt.ts';
 // All outbound requests are to fixed services. Article URLs are evidence for readers, never fetch targets.
 const endpoints = {
   strikes: 'https://kaptinodium.github.io/automobilewatch/latest-calendar.json',
-  tracker: 'https://globalincidenttracker.com/api/incidents.php?format=list&days=1',
+  tracker: 'https://globalincidenttracker.com/api/incidents.php?format=list&days=1&limit=2000',
   gdacs: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/events4app',
   cyber: 'https://www.ransomlook.io/api/recent',
   ransomPosts: 'https://ransom.privtools.eu/assets/recent.json',
@@ -106,7 +106,10 @@ function strikeReports(data: unknown, now: number) {
   });
 }
 function trackerReports(data: unknown, now: number) {
-  return rows(fields(data).incidents, 850).flatMap((r): Report[] => {
+  const incidents = fields(data).incidents;
+  if (!Array.isArray(incidents)) throw Error('Unexpected feed format');
+  return incidents.flatMap((item: unknown): Report[] => {
+    const r = fields(item);
     const title = str(r.title), time = utc(r.occurred_at), type = str(r.type);
     if (!title || !recent(time,now,day)) return [];
     const regional = /^(?:flood|hurricane|cyclone|storm|tornado|wildfire|earthquake|power-outage|landslide|tsunami)$/.test(type);
@@ -254,13 +257,14 @@ async function readBody(url: string, deadline: number, init: RequestInit = {}, t
     throw new FeedHttpError(res.status,res.headers.get('Retry-After'));
   }
   const reader = res.body.getReader(), decoder = new TextDecoder();
+  const maxBytes = url === endpoints.tracker ? 8_000_000 : 4_000_000;
   let bytes = 0, content = '';
   try {
     for (;;) {
       const {done,value} = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 4_000_000) { await reader.cancel(); throw Error('Feed exceeds size limit'); }
+      if (bytes > maxBytes) { await reader.cancel(); throw Error('Feed exceeds size limit'); }
       content += decoder.decode(value,{stream:true});
     }
   } finally { reader.releaseLock(); }

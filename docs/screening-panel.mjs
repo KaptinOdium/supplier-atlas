@@ -2,7 +2,7 @@ import {summarizeSignals} from './screen-signals.mjs';
 import {decisionNames} from './screen-policy.mjs';
 import {createReportView, riskNames, riskType, setRiskOptions} from './risk-view.mjs?v=20261211-1';
 import {matchOperationalReports} from './screen-operations.mjs?v=20261211-2';
-import {coverageModel, createCoverageView} from './coverage-view.mjs?v=20261212-1';
+import {coverageModel, createCoverageView} from './coverage-view.mjs?v=20261212-2';
 
 const signalLabels = { red: 'Active site incident', yellow: 'Needs review' };
 const projectSource = 'Project register';

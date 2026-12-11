@@ -27,7 +27,9 @@ TRACKER = 'https://globalincidenttracker.com'
 AGENT = 'Supplier Atlas incident collector/1.0 (+https://github.com/KaptinOdium/supplier-atlas)'
 MAX_RESPONSE = 8_000_000
 MAX_CACHE = 32_000_000
-CAP = 800
+# Ask for the largest observed list response. Keep each country and category
+# independent so a full worldwide response never truncates the merged dataset.
+PAGE_SIZE = 2000
 TIMEOUT = 12
 SPACING = 21  # Fewer than three automated requests per minute, including retries.
 RETENTION = 48 * 3600
@@ -57,7 +59,7 @@ def retry_after(value, now):
 
 
 def fetch(country, kind):
-    params = {'format': 'list', 'days': 1}
+    params = {'format': 'list', 'days': 1, 'limit': PAGE_SIZE}
     if country:
         params['country'] = country
     if kind:
@@ -125,7 +127,7 @@ def parse_response(payload, country, kind):
         if (country and item['country_code'] != country) or (kind and item['type'] != kind):
             raise ValueError('Response does not match the requested filter')
         records[item['id']] = item
-    status = 'capped' if len(rows) >= CAP or count > len(rows) else 'ok'
+    status = 'capped' if len(rows) >= PAGE_SIZE or count > len(rows) else 'ok'
     return status, len(rows), records
 
 

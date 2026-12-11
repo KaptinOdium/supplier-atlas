@@ -20,6 +20,8 @@ The browser merges this public dataset with the worldwide one-day feed by incide
 
 **Checks complete** describes retrieval for configured sources and supplier countries. It cannot guarantee that every incident was reported or that a facility was affected.
 
+Atlas requests 2,000 records per Global Incident Tracker query. The provider normally returns 800 and returned at most 2,000 in our tests. A full worldwide response is a sample. The dashboard shows how many additional records the country and category checks supply after removing duplicate IDs. Atlas screens the combined set and flags individual searches that may be incomplete. The agent's separate ten-report summary does not restrict the dashboard's incident coverage.
+
 The agent spaces GDELT searches at least six seconds apart on each running worker. Each search can retry once after a timeout, network error, rate limit or transient server error. The worker honors `Retry-After` and skips waits that run past the scan budget. These retries cover public news requests only. They never start another agent scan or retry a model call.
 
 If a live S&P Global or worldwide GDELT search fails, the agent checks the scheduled news archive. Each backup requires a successful check of that specific source within 72 hours and only includes recent, eligible headlines. **Backup active** means scheduled samples cover all unavailable searches. The samples can miss newer stories and remain visible under **Gaps only**. Expand **Source details** to compare the live errors, original check times and eligible counts. **Partial** indicates at least one check still lacks a usable backup. Saved scans keep their original evidence until a new scan is requested.

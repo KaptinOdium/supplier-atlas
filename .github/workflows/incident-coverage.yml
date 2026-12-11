@@ -42,20 +42,21 @@ jobs:
           set -euo pipefail
           git -C _cache config user.name "github-actions[bot]"
           git -C _cache config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # A small first batch verifies deployment. Hourly batches publish
-          # checkpoints, so timeouts don't discard the entire rotation.
-          batches=4
-          attempts=30
+          # Publish a small checkpoint on deployment. Continue the first
+          # rotation if pending queries remain, within the same 120 attempts.
+          batches=(30 30 30 30)
           if [[ "$TRIGGER" == "push" ]]; then
-            batches=1
-            attempts=4
+            batches=(4 29 29 29 29)
           fi
-          for ((i=1; i<=batches; i++)); do
+          for attempts in "${batches[@]}"; do
             python3 -B scripts/collect_incidents.py --output _cache/data/incidents.json \
               --max-seconds 665 --max-queries "$attempts"
             git -C _cache add -- data/incidents.json
             if ! git -C _cache diff --cached --quiet; then
               git -C _cache commit -m "Refresh public incident coverage"
               git -C _cache push origin HEAD:refs/heads/atlas-incident-data
+            fi
+            if [[ "$TRIGGER" == "push" ]] && ! grep -q '"status":"pending"' _cache/data/incidents.json; then
+              break
             fi
           done

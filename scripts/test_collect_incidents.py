@@ -60,7 +60,7 @@ class IncidentCollectorTests(unittest.TestCase):
             opener.return_value.__enter__.return_value.read.return_value = json.dumps(ONE).encode()
             reply = feed.fetch('DE', 'fire')
             request = opener.call_args.args[0]
-            self.assertEqual(request.full_url, feed.TRACKER + '/api/incidents.php?format=list&days=1&country=DE&type=fire')
+            self.assertEqual(request.full_url, feed.TRACKER + '/api/incidents.php?format=list&days=1&limit=2000&country=DE&type=fire')
             self.assertIn('Supplier Atlas', request.get_header('User-agent'))
             self.assertIsNone(request.data)
             self.assertEqual(opener.call_args.kwargs['timeout'], feed.TIMEOUT)
@@ -100,14 +100,17 @@ class IncidentCollectorTests(unittest.TestCase):
             feed.parse_response(ONE, '', 'flood')
 
     def test_cap_and_truncation_request_the_intersection_without_claiming_completeness(self):
-        capped = {'count': 800, 'incidents': [dict(EXAMPLE, id=i+1) for i in range(800)]}
+        capped = {'count': 2000, 'incidents': [dict(EXAMPLE, id=i+1) for i in range(2000)]}
+        extended = {'count': 1300, 'incidents': capped['incidents'][:1300]}
+        status, count, records = feed.parse_response(extended, 'DE', 'fire')
+        self.assertEqual((status, count, len(records)), ('ok', 1300, 1300))
         client = Fixture(capped, dict(ONE, count=2), ONE)
         broad = client.run(types=['fire'])
         self.assertEqual([q['status'] for q in broad['queries']], ['capped', 'capped', 'pending'])
         narrow = client.run(broad, types=['fire'], max_queries=1)
         self.assertEqual(client.calls[-1][1], ('DE', 'fire'))
         self.assertEqual([q['status'] for q in narrow['queries']], ['capped', 'capped', 'ok'])
-        self.assertEqual(len(narrow['incidents']), 800)
+        self.assertEqual(len(narrow['incidents']), 2000)
 
     def test_failed_refresh_records_its_own_time_and_keeps_last_evidence_then_expires_it(self):
         failed = HTTPError(feed.TRACKER, 403, 'internal detail', {}, None)

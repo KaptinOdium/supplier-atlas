@@ -53,6 +53,21 @@ test('merges numeric and string IDs across one-day, country and type checks',asy
   assert.equal(result.partial,false);
 });
 
+test('the full worldwide sample is screened through its final row and augmented with unique country records',async()=>{
+  assert.equal(new URL(hazardSourceURL).searchParams.get('limit'),'2000');
+  const incidents=Array.from({length:2000},(_,i)=>({...row,id:5000+i,title:'Factory fire in Berlin'}));
+  incidents[1999].title='Factory fire in Munich';
+  const result=await screen(provider({[hazardSourceURL]:{count:2000,incidents}}));
+  assert.equal(result.coverageDetails.liveStatus,'capped');
+  assert.equal(result.coverageDetails.liveUniqueCount,2000);
+  assert.equal(result.coverageDetails.uniqueCount,2001);
+  assert.deepEqual(result.matches.map(m=>m.event.id).sort(),['git-123','git-6999']);
+  assert.equal(result.partial,false);
+  const shorter=await screen(provider({[hazardSourceURL]:{count:1200,incidents:incidents.slice(0,1200)}}));
+  assert.equal(shorter.coverageDetails.liveStatus,'ok');
+  assert.equal(shorter.coverageDetails.uniqueCount,1201);
+});
+
 test('stale, capped, failed, unresolved, pending and verified empty are different outcomes',async()=>{
   for(const [expected,attrs] of [
     ['stale',{checkedAt:new Date(now-7*3600000).toISOString()}],

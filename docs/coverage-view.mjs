@@ -73,11 +73,13 @@ function sourceRow(run, now) {
   const missing = kind === 'tracker' && (!coverageDetails || !coverageDetails.categories?.length ||
     coverageDetails.liveStatus === 'failed' || coverageDetails.countries.some(gap) || coverageDetails.categories.some(gap));
   if (kind === 'tracker' && coverageDetails) {
-    const {liveStatus, liveCount, uniqueCount, countries, categories} = coverageDetails;
+    const {liveStatus, liveCount, liveUniqueCount = liveCount, uniqueCount, countries, categories} = coverageDetails;
     row.count = uniqueCount;
     const gaps = gapCounts('Supplier countries', countries) + gapCounts('Categories', categories);
-    const worldwide = liveStatus === 'failed' ? 'Worldwide sample unavailable.' :
-      'Worldwide sample of ' + number(liveCount) + (liveStatus === 'capped' ? ' records reached its limit.' : ' records.');
+    const extra = uniqueCount - liveUniqueCount;
+    const worldwide = liveStatus === 'failed' ? 'Worldwide sample unavailable. Showing records from targeted checks.' :
+      'Worldwide sample · ' + number(liveUniqueCount) + (liveUniqueCount === 1 ? ' record. ' : ' records. ') +
+      'Targeted checks added ' + number(extra) + ' more.';
     row.note = (gaps || (!missing ? 'Country and category checks complete. ' : 'Detailed checks unavailable. ')) +
       worldwide + ' Counts exclude duplicates.';
   }

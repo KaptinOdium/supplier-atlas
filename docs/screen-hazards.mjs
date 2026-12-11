@@ -1,5 +1,5 @@
 import {countryName, entityName, words} from './screen-matches.mjs';
-import {publicFeed, combineReports, countryKey, hazardSourceURL} from './incident-batches.mjs?v=20261211-2';
+import {publicFeed, combineReports, countryKey, hazardSourceURL} from './incident-batches.mjs?v=20261212-2';
 export {hazardSourceURL};
 const day = 86400000;
 const defaultFetch = (...args) => fetch(...args);
@@ -118,7 +118,8 @@ export async function loadHazardLeads(suppliers, {fetcher = defaultFetch, now = 
   const coverage = 'Global Incident Tracker checked ' + total(countries) + ' supplier countries and ' +
     total(categories) + ' incident categories within six hours. ' +
     (liveStatus==='failed' ? 'The worldwide feed was unavailable. ' :
-      'The worldwide feed returned ' + liveCount + ' records' + (liveStatus==='capped' ? ' and reached its limit. ' : '. ')) +
+      'The worldwide feed returned ' + liveCount + ' records. ' +
+      (liveStatus==='capped' ? 'The provider may have more records. Atlas also checks countries and categories separately. ' : '')) +
     records.size + ' distinct records across all feeds. ' + consideredCount + ' qualified for screening. ' +
     'Events cover the past 24 hours. Forecasts can extend 24 hours ahead. Source reporting may omit incidents.';
   return {matches, checkedAt, recordCount:records.size, consideredCount, coverage, coverageDetails, partial, sourceURL:hazardSourceURL};
