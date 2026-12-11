@@ -1,0 +1,61 @@
+name: Refresh incident coverage
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/incident-coverage.yml
+      - scripts/collect_incidents.py
+      - docs/data/incident-scope.json
+
+permissions:
+  contents: write
+
+concurrency:
+  group: atlas-public-incidents
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test ingestion and rotation
+        run: python3 -B -m unittest discover -s scripts -p 'test_collect_incidents.py'
+      - name: Read previous public results
+        uses: actions/checkout@v4
+        with:
+          ref: atlas-incident-data
+          path: _cache
+          sparse-checkout: data
+      - name: Refresh and publish public incident records
+        env:
+          TRIGGER: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          git -C _cache config user.name "github-actions[bot]"
+          git -C _cache config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # A small first batch verifies deployment. Hourly batches publish
+          # checkpoints, so timeouts don't discard the entire rotation.
+          batches=4
+          attempts=30
+          if [[ "$TRIGGER" == "push" ]]; then
+            batches=1
+            attempts=4
+          fi
+          for ((i=1; i<=batches; i++)); do
+            python3 -B scripts/collect_incidents.py --output _cache/data/incidents.json \
+              --max-seconds 665 --max-queries "$attempts"
+            git -C _cache add -- data/incidents.json
+            if ! git -C _cache diff --cached --quiet; then
+              git -C _cache commit -m "Refresh public incident coverage"
+              git -C _cache push origin HEAD:refs/heads/atlas-incident-data
+            fi
+          done

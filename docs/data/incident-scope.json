@@ -1,0 +1,29 @@
+{
+  "countries": [
+    "DE", "CZ", "US", "CN", "JP", "KR", "MX", "FR", "IT", "GB", "ES", "PL", "SK", "HU",
+    "AT", "RO", "TR", "CA", "BR", "IN", "PT", "SE", "BE", "NL", "ZA", "TH", "ID", "TW",
+    "VN", "MA", "RS", "SI", "BG", "CH", "AR", "AU", "DK", "FI", "NO", "IE", "MY", "UA",
+    "HR", "LT", "LV", "EE", "PH", "SG", "AD", "AE", "AF", "AG", "AI", "AL", "AM", "AO",
+    "AQ", "AS", "AW", "AX", "AZ", "BA", "BB", "BD", "BF", "BH", "BI", "BJ", "BL", "BM",
+    "BN", "BO", "BQ", "BS", "BT", "BV", "BW", "BY", "BZ", "CC", "CD", "CF", "CG", "CI",
+    "CK", "CL", "CM", "CO", "CR", "CU", "CV", "CW", "CX", "CY", "DJ", "DM", "DO", "DZ",
+    "EC", "EG", "EH", "ER", "ET", "FJ", "FK", "FM", "FO", "GA", "GD", "GE", "GF", "GG",
+    "GH", "GI", "GL", "GM", "GN", "GP", "GQ", "GR", "GS", "GT", "GU", "GW", "GY", "HK",
+    "HM", "HN", "HT", "IL", "IM", "IO", "IQ", "IR", "IS", "JE", "JM", "JO", "KE", "KG",
+    "KH", "KI", "KM", "KN", "KP", "KW", "KY", "KZ", "LA", "LB", "LC", "LI", "LK", "LR",
+    "LS", "LU", "LY", "MC", "MD", "ME", "MF", "MG", "MH", "MK", "ML", "MM", "MN", "MO",
+    "MP", "MQ", "MR", "MS", "MT", "MU", "MV", "MW", "MZ", "NA", "NC", "NE", "NF", "NG",
+    "NI", "NP", "NR", "NU", "NZ", "OM", "PA", "PE", "PF", "PG", "PK", "PM", "PN", "PR",
+    "PS", "PW", "PY", "QA", "RE", "RU", "RW", "SA", "SB", "SC", "SD", "SH", "SJ", "SL",
+    "SM", "SN", "SO", "SR", "SS", "ST", "SV", "SX", "SY", "SZ", "TC", "TD", "TF", "TG",
+    "TJ", "TK", "TL", "TM", "TN", "TO", "TT", "TV", "TZ", "UG", "UM", "UY", "UZ", "VA",
+    "VC", "VE", "VG", "VI", "VU", "WF", "WS", "YE", "YT", "ZM", "ZW"
+  ],
+  "types": [
+    "fire", "flood", "industrial-accident", "power-outage", "cyber-attack",
+    "rail-accident", "maritime", "road-accident", "air-crash", "explosion",
+    "gas-leak", "chemical-spill", "mine-accident", "building-collapse", "bridge-collapse",
+    "earthquake", "storm", "cyclone", "tornado", "landslide",
+    "wildfire", "volcano", "tsunami"
+  ]
+}
